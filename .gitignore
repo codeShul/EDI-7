@@ -45,4 +45,3 @@ ml/models/*.joblib
 .gemini/
 
 # Sensitive / Local Data
-docs/ESP_mac.txt
