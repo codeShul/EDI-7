@@ -75,7 +75,7 @@ An inspection of the workspace (`c:\Camputer\Projects\EDI`) reveals the followin
 ### Layer 3: AI & Security
 1. **`FeaturePipeline`**: Normalizes raw metrics into ML-ready feature vectors.
 2. **`IDSClassifier`**: Multi-class model (`NORMAL`, `DOS`, `REPLAY`, `SPOOFING`, `ROGUE_NODE`).
-3. **`DecisionEngine`**: State machine converting classifications into security actions.
+3. **`DecisionEngine`**: State machine converting classifications and adaptive baseline checks (dynamic moving-average rate threshold, duplicate replay checks, link RSSI baseline) into security actions.
 
 ### Layer 4: Web Dashboard
 1. **`TopologyVisualizer`**: Interactive 5-node, 10-link SVG canvas with animated traffic pulses and link states.
@@ -258,7 +258,7 @@ Phase 9: ML Model Training & Evaluation (Decision Tree, Random Forest, SVM)
    ↓
 Phase 10: Real-Time IDS Inference Engine (Live Feature Extraction -> Model Output)
    ↓
-Phase 11: Security Decision Engine (Threshold Checks, State Machine, Action Triggers)
+Phase 11: Security Decision Engine (Adaptive Thresholds, State Machine, Action Triggers)
    ↓
 Phase 12: Node Isolation Execution (Gateway -> Mesh Control Command Dispatch)
    ↓
@@ -337,3 +337,29 @@ Establish, verify, and document **bidirectional point-to-point ESP-NOW communica
 3. **Verification**:
    - Upload firmware to Node 1 (`COM9`) and Node 2.
    - Run verification script to confirm $> 99\%$ delivery rate and $< 10\text{ ms}$ latency over 100 packets.
+
+---
+
+## 16. Further Implementation Plan (Next Phases)
+
+To evolve the current working prototype into a fully adaptive, autonomous edge-security system, the next implementation items are:
+
+1. **Dynamic Adaptive Packet Rate Thresholding (DoS Detection)**
+   - **Goal**: Replace the static, hardcoded `DOS_PACKET_RATE_THRESHOLD` (`30.0` pkts/s in `backend/config.py`) with a dynamic threshold derived from the ongoing average packet rate per peer/link—mirroring how `_rssi_baseline` already adapts in `backend/decision_engine/decision_rules.py`.
+   - **Design**:
+     - Track an Exponential Moving Average (EMA) or rolling window baseline (`_rate_baseline`) of normal `packet_rate` per `(source, destination)` link and per `(peer, reporter)` pair.
+     - Compute the dynamic ceiling as `max(min_floor, baseline * multiplier)` (e.g., `min_floor = 10.0` pkts/s so idle nodes bursting 2–3 pkts/s do not trigger false positives).
+     - Enforce a warm-up sample count before switching from the fallback ceiling to the adaptive ceiling.
+     - **Poisoning Guard**: Freeze `_rate_baseline` updates whenever `rate > dynamic_limit` so an ongoing DoS flood cannot pull the baseline upward and mask itself.
+
+2. **Trained ML Classifier & On-Device TinyML (`ml/`)**
+   - Export labeled hardware telemetry (`NORMAL`, `DOS`, `REPLAY`, `SPOOFING`, `ROGUE_NODE`) from SQLite/CSV, train a `scikit-learn` Decision Tree / Random Forest in `ml/`, integrate it into `DecisionEngine.evaluate()`, and export a pruned C++ classifier (`m2cgen`) into `firmware/mesh_node/mesh_node.ino` for local `ALERT` emission.
+
+3. **Dynamic MAC Discovery & Node Registry**
+   - Replace hardcoded `mesh_macs[6][6]` (`MeshConfig.h`) and static `NODE_IDS = [1..5]` (`backend/config.py`) with `HELLO` discovery beacons carrying `WiFi.macAddress()`, dynamic MAC-to-node mapping in `gateway_schema.py` / SQLite, and live node updates in `dashboard/js/topology.js`.
+
+4. **Closed-Loop Self-Healing & Mesh-Wide Telemetry Forwarding**
+   - Re-enable automated isolation in `backend/server.py` (with multi-window confirmation), transmit `ISOLATE` / `RESTORE` control commands over USB Serial to the Gateway ESP32 and `ROUTE_SYNC` frames across ESP-NOW (`esp_now_del_peer()`), and have non-gateway nodes forward `TELEMETRY`/`ALERT` packets to the Gateway for full-mesh visibility.
+
+5. **Firmware Protocol Hardening & Automated Verification**
+   - Verify `len == sizeof(network_packet)`, `pkt.checksum`, and `recv_info->src_addr` (MAC-to-`sender_id` binding) in `OnDataRecv()`, enable ESP-NOW encryption (`peerInfo.encrypt = true`), replace dummy payloads with real sensor values, and add unit/benchmark tests for the adaptive decision engine and recovery paths.
