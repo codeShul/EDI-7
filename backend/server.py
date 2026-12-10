@@ -111,17 +111,25 @@ def _packet_view(packet: dict, status: str, **extra) -> dict:
 
 
 async def _apply_verdict(app: FastAPI, verdict: Verdict, prefix: str = "") -> None:
-    """Log the attack detection but do NOT isolate the node."""
+    """Isolate the offending node, record the incident, and notify the dashboard."""
     node_id = int(verdict.node_id)
+    recovery = app.state.recovery
+    if node_id in recovery.isolated:
+        return
+
+    recovery.isolate(node_id)
+    sync_source(app)
+    await app.state.db.set_node_status(verdict.node_id, "ISOLATED")
 
     event_id = await record_event(
         app, "ATTACK_DETECTED", verdict.node_id,
         attack_type=verdict.attack_type, confidence=verdict.confidence,
-        action="LOG_ONLY", recovery_route="{}",
+        action="ISOLATE", recovery_route=json.dumps(recovery.status()),
         status="OPEN", detail=prefix + verdict.detail,
     )
     logger.warning("Security event #%s: %s on node %s (%s)",
                     event_id, verdict.attack_type, verdict.node_id, prefix + verdict.detail)
+    await manager.broadcast({"type": "topology", "data": recovery.status()})
     await manager.broadcast({"type": "alert", "data": {"node_id": verdict.node_id, "attack_type": verdict.attack_type, "detail": prefix + verdict.detail}})
 
 

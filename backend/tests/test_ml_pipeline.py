@@ -136,7 +136,9 @@ class TestMLPipeline(unittest.TestCase):
             })
             self.assertEqual(r.status_code, 200)
             events = client.get("/api/events?limit=10").json()
-            self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "LOG_ONLY" for e in events))
+            self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "ISOLATE" for e in events))
+            topo = client.get("/api/topology").json()
+            self.assertIn(4, topo["isolated"])
 
 
 if __name__ == "__main__":
