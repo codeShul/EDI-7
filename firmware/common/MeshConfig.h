@@ -6,22 +6,44 @@
 // ---------------------------------------------------------
 // 1. Network Packet Structure
 // ---------------------------------------------------------
-// This is the exact structure that will be transmitted over the air.
+// Packed 26-byte wire format shared identically across nodes and attacker.
+#pragma pack(push, 1)
 typedef struct __attribute__((packed)) network_packet {
     uint8_t sender_id;         // Node ID (1 to 5)
-    uint8_t target_id;         // Intended recipient Node ID (5 = Gateway)
+    uint8_t target_id;         // Intended recipient Node ID (3 = Gateway)
     uint32_t seq_num;          // Monotonic sequence number (prevents replays)
     uint8_t packet_type;       // 0: DATA, 1: HEARTBEAT, 2: ROUTE_SYNC
     uint8_t ttl;               // Time-to-Live (Hop count limit)
-    uint16_t checksum;         // Data integrity verification
-    uint8_t dummy_payload[16]; // Random bytes simulating real network payload
+    uint16_t checksum;         // Integrity checksum (excludes mutable ttl)
+    uint8_t dummy_payload[16]; // Sensor / telemetry payload bytes
 } network_packet;
+#pragma pack(pop)
+
+// Compute deterministic 16-bit integrity checksum over immutable header fields + payload.
+// Excludes `ttl` so intermediate relays can decrement TTL without invalidating integrity.
+inline uint16_t compute_packet_checksum(const network_packet& pkt) {
+    uint32_t sum = (uint32_t)pkt.sender_id * 31U
+                 + (uint32_t)pkt.target_id * 17U
+                 + pkt.seq_num
+                 + (uint32_t)pkt.packet_type * 13U;
+    for (int i = 0; i < 16; i++) {
+        sum += (uint32_t)pkt.dummy_payload[i] * (uint32_t)(i + 1);
+    }
+    return (uint16_t)((sum ^ (sum >> 16)) & 0xFFFFU);
+}
 
 // ---------------------------------------------------------
-// 2. Hardcoded Node Configuration
+// 2. Hardcoded Node Configuration & Optional Encryption
 // ---------------------------------------------------------
-#define NODE_ID 1          // CHANGE THIS FOR EACH BOARD YOU FLASH (1, 2, or 3)
-#define GATEWAY_ID 3           // Let's use Node 3 as the Gateway for now since we have 3 MACs
+#define NODE_ID 1              // CHANGE THIS FOR EACH BOARD YOU FLASH (1, 2, or 3)
+#define GATEWAY_ID 3           // Node 3 acts as USB Gateway
+#define INITIAL_TTL 4          // Initial hop count on origination
+#define MAX_NODE_ID 5          // Valid array bounds for mesh_macs
+
+// Set to 1 once all legitimate peers are flashed with matching PMK/LMK keys
+#define ENABLE_ESPNOW_ENCRYPTION 0
+static const uint8_t ESPNOW_PMK[16] = { 'S','e','c','u','r','e','M','e','s','h','P','M','K','0','0','1' };
+static const uint8_t ESPNOW_LMK[16] = { 'S','e','c','u','r','e','M','e','s','h','L','M','K','0','0','1' };
 
 // Array of known MAC addresses in the mesh (Index corresponds to NODE_ID)
 // Index 0 is empty. Index 1 = ESP 1, Index 2 = ESP 2, etc.

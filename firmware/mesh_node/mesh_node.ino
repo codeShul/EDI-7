@@ -13,6 +13,18 @@ volatile uint8_t last_sent_hop = 0;
 volatile uint8_t last_sent_dst = 0;
 volatile uint32_t last_sent_seq = 0;
 volatile uint8_t last_sent_ttl = 0;
+unsigned long last_l2_alert_ms = 0;
+
+bool is_known_mac_for_id(uint8_t id, const uint8_t *mac) {
+    if (mac == nullptr || id < 1 || id > MAX_NODE_ID) return false;
+    if (mesh_macs[id][0] == 0xFF || mesh_macs[id][0] == 0x00) return false;
+    return memcmp(mac, mesh_macs[id], 6) == 0;
+}
+
+bool is_registered_id(uint8_t id) {
+    if (id < 1 || id > MAX_NODE_ID) return false;
+    return mesh_macs[id][0] != 0xFF && mesh_macs[id][0] != 0x00;
+}
 
 // The ONE universal JSON print function
 void print_json(const char* type, int src, int dst, int seq, const char* pkt_type, 
@@ -42,25 +54,65 @@ void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
 // ---------------------------------------------------------
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingData, int len) {
-    int rssi = recv_info->rx_ctrl->rssi;
+    int rssi = (recv_info && recv_info->rx_ctrl) ? recv_info->rx_ctrl->rssi : -50;
+    const uint8_t *src_mac = recv_info ? recv_info->src_addr : nullptr;
 #else
 void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) {
     int rssi = -50;
+    const uint8_t *src_mac = mac_addr;
 #endif
+
+    // Guard against truncated/oversized frames (buffer-overflow / underflow safety)
+    if (incomingData == nullptr || len != (int)sizeof(network_packet)) {
+        return;
+    }
 
     network_packet pkt;
     memcpy(&pkt, incomingData, sizeof(pkt));
-    
+
+    // Verify integrity checksum before trusting header fields or relaying
+    if (pkt.checksum != compute_packet_checksum(pkt)) {
+        return;
+    }
+
+    // Reject unregistered sender IDs as ROGUE_NODE (rate-limited alert)
+    if (!is_registered_id(pkt.sender_id)) {
+        unsigned long now_ms = millis();
+        if (now_ms - last_l2_alert_ms >= 1000) {
+            last_l2_alert_ms = now_ms;
+            print_json("ALERT", pkt.sender_id, NODE_ID, pkt.seq_num, "DATA",
+                       pkt.ttl, rssi, NODE_ID, 0, "DETECTED", "", 0, rssi, 0, "ROGUE_NODE");
+        }
+        return;
+    }
+
+    // Bounds check relay destination before indexing mesh_macs[]
+    if (pkt.target_id < 1 || pkt.target_id > MAX_NODE_ID) {
+        return;
+    }
+
+    // Layer-2 physical MAC-to-sender_id verification on direct (first-hop) packets
+    bool is_direct = (pkt.ttl >= INITIAL_TTL);
+    bool mac_mismatch = is_direct && !is_known_mac_for_id(pkt.sender_id, src_mac);
+    if (mac_mismatch) {
+        unsigned long now_ms = millis();
+        if (now_ms - last_l2_alert_ms >= 1000) {
+            last_l2_alert_ms = now_ms;
+            print_json("ALERT", pkt.sender_id, NODE_ID, pkt.seq_num, "DATA",
+                       pkt.ttl, rssi, NODE_ID, 0, "DETECTED", "", 0, rssi, 0, "SPOOFING");
+        }
+    }
+
     update_telemetry(pkt.sender_id, pkt.seq_num, rssi);
 
     bool is_final = (pkt.target_id == NODE_ID);
-    const char* action = is_final ? "CONSUMED" : (pkt.ttl > 0 ? "RELAYING" : "TTL_EXPIRED");
+    const char* action = mac_mismatch ? "SPOOF_FLAGGED" : (is_final ? "CONSUMED" : (pkt.ttl > 0 ? "RELAYING" : "TTL_EXPIRED"));
     const char* pkt_type = (pkt.packet_type == 0) ? "DATA" : (pkt.packet_type == 1) ? "HEARTBEAT" : "ROUTE_SYNC";
 
     print_json("RX", pkt.sender_id, pkt.target_id, pkt.seq_num, pkt_type, 
-               pkt.ttl, rssi, NODE_ID, 0, action, "", 0, 0, 0, "");
+               pkt.ttl, rssi, NODE_ID, 0, action, "", 0, 0, 0, mac_mismatch ? "SPOOFING" : "");
 
-    if (!is_final && pkt.ttl > 0) {
+    if (!is_final && pkt.ttl > 0 && !mac_mismatch) {
         pkt.ttl--;
         last_sent_hop = pkt.target_id;
         last_sent_dst = pkt.target_id;
@@ -88,12 +140,21 @@ void setup() {
     
     esp_now_register_recv_cb(OnDataRecv);
 
-    for (int i = 1; i <= 5; i++) {
+    #if ENABLE_ESPNOW_ENCRYPTION
+        esp_now_set_pmk(ESPNOW_PMK);
+    #endif
+
+    for (int i = 1; i <= MAX_NODE_ID; i++) {
         if (i == NODE_ID || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue; 
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);
         peerInfo.channel = 0;  
-        peerInfo.encrypt = false;
+        #if ENABLE_ESPNOW_ENCRYPTION
+            peerInfo.encrypt = true;
+            memcpy(peerInfo.lmk, ESPNOW_LMK, 16);
+        #else
+            peerInfo.encrypt = false;
+        #endif
         esp_now_add_peer(&peerInfo);
     }
 }
@@ -166,15 +227,24 @@ void loop() {
         int next_hop = random(1, 4);
         while(next_hop == NODE_ID) next_hop = random(1, 4);
 
-        network_packet pkt;
+        network_packet pkt = {};
         pkt.sender_id = NODE_ID;
         pkt.target_id = target;
         pkt.seq_num = current_seq_num++;
         pkt.packet_type = 0;
-        pkt.ttl = 4;
-        
-        for(int i = 0; i < 16; i++) pkt.dummy_payload[i] = random(0, 255);
-        pkt.checksum = pkt.sender_id + pkt.target_id + pkt.seq_num;
+        pkt.ttl = INITIAL_TTL;
+
+        // Structured sensor/health payload (uptime_ms, free_heap_kb, simulated env bytes)
+        uint32_t up_ms = millis();
+        uint16_t heap_kb = (uint16_t)(ESP.getFreeHeap() / 1024U);
+        pkt.dummy_payload[0] = (uint8_t)(up_ms & 0xFF);
+        pkt.dummy_payload[1] = (uint8_t)((up_ms >> 8) & 0xFF);
+        pkt.dummy_payload[2] = (uint8_t)(heap_kb & 0xFF);
+        pkt.dummy_payload[3] = (uint8_t)((heap_kb >> 8) & 0xFF);
+        pkt.dummy_payload[4] = (uint8_t)(24 + random(0, 6)); // temp C
+        pkt.dummy_payload[5] = (uint8_t)(45 + random(0, 15)); // humidity %
+        for (int i = 6; i < 16; i++) pkt.dummy_payload[i] = (uint8_t)random(0, 255);
+        pkt.checksum = compute_packet_checksum(pkt);
 
         last_sent_hop = next_hop;
         last_sent_dst = target;

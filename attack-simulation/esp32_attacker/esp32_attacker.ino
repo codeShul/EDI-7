@@ -4,15 +4,29 @@
 // Re-declare the struct and MACs here to avoid Arduino IDE relative path issues across top-level folders
 #define NODE_ID 4
 
-typedef struct network_packet {
-    uint8_t sender_id;      
-    uint8_t target_id;      
-    uint32_t seq_num;       
-    uint8_t packet_type;    
-    uint8_t ttl;            
-    uint16_t checksum;      
-    uint8_t dummy_payload[16]; 
+// Packed 26-byte wire format matching firmware/common/MeshConfig.h
+#pragma pack(push, 1)
+typedef struct __attribute__((packed)) network_packet {
+    uint8_t sender_id;
+    uint8_t target_id;
+    uint32_t seq_num;
+    uint8_t packet_type;
+    uint8_t ttl;
+    uint16_t checksum;
+    uint8_t dummy_payload[16];
 } network_packet;
+#pragma pack(pop)
+
+uint16_t compute_packet_checksum(const network_packet& pkt) {
+    uint32_t sum = (uint32_t)pkt.sender_id * 31U
+                 + (uint32_t)pkt.target_id * 17U
+                 + pkt.seq_num
+                 + (uint32_t)pkt.packet_type * 13U;
+    for (int i = 0; i < 16; i++) {
+        sum += (uint32_t)pkt.dummy_payload[i] * (uint32_t)(i + 1);
+    }
+    return (uint16_t)((sum ^ (sum >> 16)) & 0xFFFFU);
+}
 
 const uint8_t mesh_macs[6][6] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
@@ -40,57 +54,47 @@ const unsigned long HEARTBEAT_INTERVAL_MS = 1000;
 uint32_t current_seq_num = 1;
 int attackTarget = 1; // Picked randomly on boot
 
+void sendAttackPacket(uint8_t sender_id, uint8_t target_id, uint32_t seq_num) {
+    network_packet pkt = {};
+    pkt.sender_id = sender_id;
+    pkt.target_id = target_id;
+    pkt.seq_num = seq_num;
+    pkt.packet_type = 0;
+    pkt.ttl = 4;
+    for (int i = 0; i < 16; i++) {
+        pkt.dummy_payload[i] = (uint8_t)((seq_num + i) & 0xFF);
+    }
+    pkt.checksum = compute_packet_checksum(pkt);
+    esp_now_send(mesh_macs[target_id], (uint8_t *) &pkt, sizeof(pkt));
+}
+
 // ---------------------------------------------------------
 // Attack Implementations
 // ---------------------------------------------------------
 void runDosMode() {
-    network_packet pkt;
-    pkt.sender_id = NODE_ID; // 4
-    pkt.target_id = attackTarget;
-    pkt.seq_num = current_seq_num++;
-    pkt.packet_type = 0;
-    pkt.ttl = 4;
-    esp_now_send(mesh_macs[attackTarget], (uint8_t *) &pkt, sizeof(pkt));
+    sendAttackPacket(NODE_ID, attackTarget, current_seq_num++);
     // No delay! This will flood the target as fast as the loop runs.
 }
 
 void runReplayMode() {
-    network_packet pkt;
-    pkt.sender_id = NODE_ID; // 4
-    pkt.target_id = attackTarget;
     // Intentional replay: freeze the sequence number to trigger REPLAY detection
-    pkt.seq_num = current_seq_num; // Do NOT increment!
-    pkt.packet_type = 0;
-    pkt.ttl = 4;
-    esp_now_send(mesh_macs[attackTarget], (uint8_t *) &pkt, sizeof(pkt));
+    sendAttackPacket(NODE_ID, attackTarget, current_seq_num); // Do NOT increment!
     delay(50); // Burst it out fast enough to trip the 2-second window
 }
 
 void runSpoofingMode() {
-    network_packet pkt;
     // SPOOFING: Pretend to be someone else!
     // If target is 1, pretend to be 2. If target is 2, pretend to be 1.
     uint8_t spoofed_sender = (attackTarget == 1) ? 2 : 1;
-    
-    pkt.sender_id = spoofed_sender;
-    pkt.target_id = attackTarget;
-    pkt.seq_num = current_seq_num++;
-    pkt.packet_type = 0;
-    pkt.ttl = 4;
-    esp_now_send(mesh_macs[attackTarget], (uint8_t *) &pkt, sizeof(pkt));
+    sendAttackPacket(spoofed_sender, attackTarget, current_seq_num++);
     delay(100); // Normal rate
 }
 
 void runRogueNodeMode() {
-    network_packet pkt;
-    pkt.sender_id = NODE_ID; // 4
-    pkt.target_id = attackTarget;
     // ROGUE / DROPS: Skip sequence numbers wildly to trigger the "drops" telemetry on the target
-    pkt.seq_num = current_seq_num;
+    uint32_t seq = current_seq_num;
     current_seq_num += 10; // Skip 9 packets every time!
-    pkt.packet_type = 0;
-    pkt.ttl = 4;
-    esp_now_send(mesh_macs[attackTarget], (uint8_t *) &pkt, sizeof(pkt));
+    sendAttackPacket(NODE_ID, attackTarget, seq);
     delay(100); // Normal rate
 }
 
