@@ -98,7 +98,9 @@ void runRogueNodeMode() {
     delay(100); // Normal rate
 }
 
-String modeToString(AttackMode mode) {
+// Use `int` parameter so Arduino IDE's auto-prototype generator does not
+// hoist `AttackMode` above the enum declaration.
+const char* modeToString(int mode) {
     switch (mode) {
         case MODE_DOS: return "DOS";
         case MODE_REPLAY: return "REPLAY";
