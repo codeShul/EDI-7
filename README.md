@@ -145,20 +145,46 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 
 ---
 
+## Repository Structure
+
+```text
+EDI/
+├── firmware/           # ESP32 mesh node firmware, common headers, TinyMLModel.h, & hardware tests
+├── attack-simulation/  # Autonomous Node 4 attacker firmware, scenarios, & dataset generator
+├── backend/            # FastAPI server, serial ingest, SQLite DB, adaptive/ML IDS, & unit tests
+├── ml/                 # Dataset generator, scikit-learn training/eval scripts, & C++ TinyML exporter
+├── dashboard/          # Real-time web dashboard (SVG topology, packet inspector, incident logs)
+└── docs/               # Architecture blueprints, serial schema, setup guides, & academic reports
+```
+
+---
+
 ## Installation and Usage
 
-*(To be updated as implementation progresses)*
-```bash
-# 1. Clone the repository
+```powershell
+# 1. Clone the repository & install backend/ML dependencies
 git clone https://github.com/codeShul/EDI-7.git
+cd EDI-7
+pip install -r backend/requirements.txt
 
-# 2. Flash Firmware
-# Open firmware/tests/esp_now_2node_test/sender/sender.ino in Arduino IDE
-# Upload to ESP32 Node 1
+# 2. Train ML models & regenerate TinyML C++ header (if needed on fresh clone)
+python -m ml.training.train_models
+python -m ml.inference.model_export_c
 
-# 3. Launch Dashboard
-# Open dashboard/index.html in a WebSerial-compatible browser (Chrome/Edge)
-# Click "Connect USB WebSerial"
+# 3. Flash ESP32 Firmware (Arduino IDE)
+# - Set #define NODE_ID (1, 2, or 3) in firmware/common/MeshConfig.h and flash firmware/mesh_node/mesh_node.ino
+# - Flash attack-simulation/esp32_attacker/esp32_attacker.ino to Node 4
+
+# 4. Start the Gateway Backend (PowerShell)
+# Hardware mode (reads Node 3 Gateway on COM9):
+$env:SECUREMESH_SIMULATE="0"; uvicorn backend.server:app --reload
+# (Or omit SECUREMESH_SIMULATE=0 to run with the built-in traffic simulator)
+
+# 5. Open the Dashboard
+# Visit http://127.0.0.1:8000 in Chrome/Edge (do not open index.html via file:///)
+
+# 6. Run Tests
+python -m unittest discover -s backend/tests -v
 ```
 
 ## Results
