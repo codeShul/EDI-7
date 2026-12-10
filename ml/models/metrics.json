@@ -1,0 +1,160 @@
+{
+  "dataset": "C:\\Camputer\\Projects\\EDI\\ml\\data\\labeled_dataset.csv",
+  "samples": 6000,
+  "features": [
+    "packet_rate",
+    "rate_ratio",
+    "duplicate_count",
+    "sequence_anomalies",
+    "rssi_delta",
+    "is_known_node"
+  ],
+  "classes": [
+    "Normal",
+    "DoS",
+    "Replay",
+    "Spoofing",
+    "Rogue_Node"
+  ],
+  "selected_backend_model": "random_forest",
+  "models": {
+    "decision_tree": {
+      "cv_f1_mean": 1.0,
+      "cv_f1_std": 0.0,
+      "test_accuracy": 1.0,
+      "test_precision_macro": 1.0,
+      "test_recall_macro": 1.0,
+      "test_f1_macro": 1.0,
+      "inference_latency_ms": 0.4634,
+      "confusion_matrix": [
+        [
+          240,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          240,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          240,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          240,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          240
+        ]
+      ]
+    },
+    "random_forest": {
+      "cv_f1_mean": 1.0,
+      "cv_f1_std": 0.0,
+      "test_accuracy": 1.0,
+      "test_precision_macro": 1.0,
+      "test_recall_macro": 1.0,
+      "test_f1_macro": 1.0,
+      "inference_latency_ms": 1.3648,
+      "confusion_matrix": [
+        [
+          240,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          240,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          240,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          240,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          240
+        ]
+      ]
+    },
+    "svm_rbf": {
+      "cv_f1_mean": 0.999,
+      "cv_f1_std": 0.0009,
+      "test_accuracy": 0.9983,
+      "test_precision_macro": 0.9983,
+      "test_recall_macro": 0.9983,
+      "test_f1_macro": 0.9983,
+      "inference_latency_ms": 0.7804,
+      "confusion_matrix": [
+        [
+          238,
+          0,
+          0,
+          2,
+          0
+        ],
+        [
+          0,
+          240,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          240,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          240,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          240
+        ]
+      ]
+    }
+  }
+}

@@ -1,7 +1,9 @@
 #include <WiFi.h>
 #include <esp_now.h>
+#include <math.h>
 #include "../common/MeshConfig.h"
 #include "../common/TelemetryEngine.h"
+#include "../common/TinyMLModel.h"
 
 uint32_t current_seq_num = 1;
 unsigned long last_telemetry_time = 0;
@@ -114,8 +116,45 @@ void loop() {
                 print_json("TELEMETRY", i, NODE_ID, 0, "", 
                            0, avg_rssi, NODE_ID, 0, "", "", rate, avg_rssi, drops, "");
 
+                // On-device TinyML classification using adaptive baselines
+                float avg_rssi_f = (float)telemetry_table[i].rssi_sum / (float)telemetry_table[i].packets_received;
+                float active_limit = (telemetry_table[i].baseline_samples < 5)
+                    ? 30.0f
+                    : fmaxf(10.0f, telemetry_table[i].rate_ema * 3.0f);
+                float rate_ratio = (float)rate / active_limit;
+                float rssi_delta = (telemetry_table[i].baseline_samples > 0)
+                    ? fabsf(avg_rssi_f - telemetry_table[i].rssi_ema)
+                    : 0.0f;
+
+                float ml_conf = 0.0f;
+                int threat_cls = tinyml_predict_with_conf(
+                    (float)rate,
+                    rate_ratio,
+                    (float)telemetry_table[i].duplicate_count,
+                    (float)telemetry_table[i].window_drops,
+                    rssi_delta,
+                    1.0f,
+                    &ml_conf
+                );
+
+                if (threat_cls != TINYML_NORMAL && ml_conf >= 0.70f) {
+                    print_json("ALERT", i, NODE_ID, 0, "",
+                               0, avg_rssi, NODE_ID, 0, "DETECTED", "", rate, avg_rssi, drops, tinyml_threat_name(threat_cls));
+                } else {
+                    if (telemetry_table[i].baseline_samples == 0) {
+                        telemetry_table[i].rate_ema = (float)rate;
+                        telemetry_table[i].rssi_ema = avg_rssi_f;
+                    } else {
+                        telemetry_table[i].rate_ema = 0.85f * telemetry_table[i].rate_ema + 0.15f * (float)rate;
+                        telemetry_table[i].rssi_ema = 0.70f * telemetry_table[i].rssi_ema + 0.30f * avg_rssi_f;
+                    }
+                    telemetry_table[i].baseline_samples++;
+                }
+
                 telemetry_table[i].packets_received = 0;
                 telemetry_table[i].rssi_sum = 0;
+                telemetry_table[i].duplicate_count = 0;
+                telemetry_table[i].window_drops = 0;
             }
         }
     }

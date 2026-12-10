@@ -69,6 +69,12 @@ async def get_status(request: Request):
         "total_links": recovery.total_links(),
         "mode": mode,
         "attack_simulation": mode == "SIMULATED",
+        "ml_model": (
+            request.app.state.decision_engine.ml_engine.model_name
+            if request.app.state.decision_engine.ml_engine is not None
+            else None
+        ),
+        "dos_limits": request.app.state.decision_engine.current_limits(),
     }
 
 

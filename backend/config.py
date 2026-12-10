@@ -18,6 +18,18 @@ DB_PATH = os.getenv("SECUREMESH_DB_PATH", str(Path(__file__).parent / "securemes
 
 TELEMETRY_WINDOW_SECONDS = float(os.getenv("SECUREMESH_WINDOW_SECONDS", "2.0"))
 DOS_PACKET_RATE_THRESHOLD = float(os.getenv("SECUREMESH_DOS_THRESHOLD", "30.0"))
+DOS_RATE_ADAPTIVE = os.getenv("SECUREMESH_DOS_ADAPTIVE", "1") != "0"
+DOS_RATE_MULTIPLIER = float(os.getenv("SECUREMESH_DOS_MULTIPLIER", "3.0"))
+DOS_RATE_MIN_FLOOR = float(os.getenv("SECUREMESH_DOS_MIN_FLOOR", "10.0"))
+DOS_RATE_EMA_ALPHA = float(os.getenv("SECUREMESH_DOS_EMA_ALPHA", "0.15"))
+DOS_RATE_WARMUP_SAMPLES = int(os.getenv("SECUREMESH_DOS_WARMUP", "5"))
 RSSI_SPOOF_JUMP_DBM = float(os.getenv("SECUREMESH_RSSI_JUMP_DBM", "15.0"))
 REPLAY_DUPLICATE_THRESHOLD = int(os.getenv("SECUREMESH_REPLAY_DUPLICATES", "3"))
 INITIAL_TTL = int(os.getenv("SECUREMESH_INITIAL_TTL", "4"))  # firmware sets pkt.ttl = 4 on origination
+
+ML_IDS_ENABLED = os.getenv("SECUREMESH_ML_IDS", "1") != "0"
+ML_MODEL_PATH = os.getenv(
+    "SECUREMESH_ML_MODEL",
+    str(Path(__file__).resolve().parent.parent / "ml" / "models" / "ids_model.joblib"),
+)
+ML_CONFIDENCE_THRESHOLD = float(os.getenv("SECUREMESH_ML_CONFIDENCE", "0.70"))

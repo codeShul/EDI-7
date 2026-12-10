@@ -9,6 +9,11 @@ struct PeerTelemetry {
     int32_t  rssi_sum;         // Sum of RSSI for averaging
     uint32_t last_seq_num;     // The last sequence number we saw
     uint32_t dropped_packets;  // Running total of missing sequence numbers
+    uint32_t duplicate_count;  // Repeated or backwards sequence numbers in current 1s window
+    uint32_t window_drops;     // Sequence gaps observed in current 1s window
+    float    rate_ema;         // Exponential moving average of normal packet rate
+    float    rssi_ema;         // Exponential moving average of normal RSSI
+    uint16_t baseline_samples; // Number of normal 1s windows observed
 };
 
 // Global telemetry table (Indexes 1 to 5 correspond to Node IDs)
@@ -26,14 +31,18 @@ void update_telemetry(uint8_t sender_id, uint32_t seq_num, int rssi) {
     telemetry_table[sender_id].packets_received++;
     telemetry_table[sender_id].rssi_sum += rssi;
 
+    // Detect Replay Attacks (duplicate or backwards sequence number)
+    if (telemetry_table[sender_id].last_seq_num > 0 && seq_num <= telemetry_table[sender_id].last_seq_num) {
+        telemetry_table[sender_id].duplicate_count++;
+    }
+
     // Detect missing sequence numbers (Packet Drops / Blackhole)
     if (telemetry_table[sender_id].last_seq_num > 0 && seq_num > telemetry_table[sender_id].last_seq_num + 1) {
-        telemetry_table[sender_id].dropped_packets += (seq_num - telemetry_table[sender_id].last_seq_num - 1);
+        uint32_t gap = seq_num - telemetry_table[sender_id].last_seq_num - 1;
+        telemetry_table[sender_id].dropped_packets += gap;
+        telemetry_table[sender_id].window_drops += gap;
     }
-    
-    // Detect Replay Attacks (Sequence number went backwards)
-    // Note: In a real system, we might flag this immediately. 
-    // Here we just record the highest sequence number seen.
+
     if (seq_num > telemetry_table[sender_id].last_seq_num) {
         telemetry_table[sender_id].last_seq_num = seq_num;
     }

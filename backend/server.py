@@ -30,6 +30,7 @@ from .decision_engine.recovery_controller import RecoveryController
 from .telemetry import gateway_schema
 from .telemetry.serial_reader import get_source
 from .telemetry.telemetry_parser import PacketAggregator
+from ml.inference.ids_engine import MLIDSEngine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("securemesh.server")
@@ -110,25 +111,18 @@ def _packet_view(packet: dict, status: str, **extra) -> dict:
 
 
 async def _apply_verdict(app: FastAPI, verdict: Verdict, prefix: str = "") -> None:
-    """Isolate the offending node, record the incident, tell the dashboard."""
+    """Log the attack detection but do NOT isolate the node."""
     node_id = int(verdict.node_id)
-    recovery = app.state.recovery
-    if node_id in recovery.isolated:
-        return
-
-    recovery.isolate(node_id)
-    sync_source(app)
-    await app.state.db.set_node_status(verdict.node_id, "ISOLATED")
 
     event_id = await record_event(
         app, "ATTACK_DETECTED", verdict.node_id,
         attack_type=verdict.attack_type, confidence=verdict.confidence,
-        action="ISOLATE", recovery_route=json.dumps(recovery.status()),
+        action="LOG_ONLY", recovery_route="{}",
         status="OPEN", detail=prefix + verdict.detail,
     )
     logger.warning("Security event #%s: %s on node %s (%s)",
                     event_id, verdict.attack_type, verdict.node_id, prefix + verdict.detail)
-    await manager.broadcast({"type": "topology", "data": recovery.status()})
+    await manager.broadcast({"type": "alert", "data": {"node_id": verdict.node_id, "attack_type": verdict.attack_type, "detail": prefix + verdict.detail}})
 
 
 async def _handle_blocked(app: FastAPI, packet: dict) -> dict:
@@ -200,7 +194,7 @@ async def handle_alert(app: FastAPI, alert: dict) -> dict:
     model (isolate the attacker) so the topology and logs reflect it."""
     detected_by = alert["detected_by"]
     who = f"N{detected_by}" if detected_by is not None else "a mesh node"
-    if alert["action"] == "ISOLATED":
+    if alert["action"] in ("ISOLATED", "DETECTED", "ALERT", "LOG_ONLY"):
         await _apply_verdict(
             app,
             Verdict(str(alert["attacker"]), alert["threat"], None, f"threat classified on-device by {who}"),
@@ -264,6 +258,7 @@ async def lifespan(app: FastAPI):
     for node_id in config.NODE_IDS:
         await app.state.db.upsert_node(str(node_id), status="HEALTHY")
 
+    ml_engine = MLIDSEngine.try_load(config.ML_MODEL_PATH) if config.ML_IDS_ENABLED else None
     app.state.recovery = RecoveryController(config.NODE_IDS)
     app.state.decision_engine = DecisionEngine(
         dos_threshold=config.DOS_PACKET_RATE_THRESHOLD,
@@ -271,6 +266,13 @@ async def lifespan(app: FastAPI):
         known_nodes=set(config.NODE_IDS),
         replay_dup_threshold=config.REPLAY_DUPLICATE_THRESHOLD,
         initial_ttl=config.INITIAL_TTL,
+        adaptive_dos=config.DOS_RATE_ADAPTIVE,
+        dos_multiplier=config.DOS_RATE_MULTIPLIER,
+        dos_min_floor=config.DOS_RATE_MIN_FLOOR,
+        dos_ema_alpha=config.DOS_RATE_EMA_ALPHA,
+        dos_warmup_samples=config.DOS_RATE_WARMUP_SAMPLES,
+        ml_engine=ml_engine,
+        ml_confidence_threshold=config.ML_CONFIDENCE_THRESHOLD,
     )
     app.state.aggregator = PacketAggregator(config.TELEMETRY_WINDOW_SECONDS)
     app.state.source = get_source()

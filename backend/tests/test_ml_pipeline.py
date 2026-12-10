@@ -1,0 +1,143 @@
+"""Integration and unit tests for the ML IDS pipeline and TinyML C++ export."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import backend.config as cfg
+from backend.decision_engine.decision_rules import DecisionEngine
+from ml.inference.ids_engine import MLIDSEngine
+from ml.inference.model_export_c import export_to_cpp
+from ml.training.generate_dataset import CLASSES, generate_dataset
+from ml.training.train_models import train_and_evaluate
+
+
+class TestMLPipeline(unittest.TestCase):
+    def test_ml_engine_loads_trained_model_and_classifies_all_classes(self) -> None:
+        engine = MLIDSEngine.try_load()
+        self.assertIsNotNone(engine)
+
+        cases = [
+            ({"packet_rate": 2.5, "rate_ratio": 0.25, "duplicate_count": 0, "sequence_anomalies": 0, "rssi_delta": 2.0, "is_known_node": 1}, "NORMAL"),
+            ({"packet_rate": 45.0, "rate_ratio": 3.0, "duplicate_count": 0, "sequence_anomalies": 1, "rssi_delta": 1.5, "is_known_node": 1}, "DOS"),
+            ({"packet_rate": 6.0, "rate_ratio": 0.6, "duplicate_count": 5, "sequence_anomalies": 0, "rssi_delta": 2.0, "is_known_node": 1}, "REPLAY"),
+            ({"packet_rate": 4.0, "rate_ratio": 0.4, "duplicate_count": 0, "sequence_anomalies": 1, "rssi_delta": 24.0, "is_known_node": 1}, "SPOOFING"),
+            ({"packet_rate": 3.0, "rate_ratio": 0.3, "duplicate_count": 0, "sequence_anomalies": 0, "rssi_delta": 4.0, "is_known_node": 0}, "ROGUE_NODE"),
+        ]
+        for features, expected in cases:
+            label, conf = engine.predict(features)
+            self.assertEqual(label, expected)
+            self.assertGreaterEqual(conf, 0.70)
+
+    def test_decision_engine_with_ml_detects_attacks_and_preserves_relay_guard(self) -> None:
+        ml_engine = MLIDSEngine.try_load()
+        self.assertIsNotNone(ml_engine)
+
+        de = DecisionEngine(
+            dos_threshold=30.0,
+            rssi_jump_dbm=15.0,
+            known_nodes={1, 2, 3, 4, 5},
+            ml_engine=ml_engine,
+        )
+
+        # Warm up normal link 1->3
+        for _ in range(5):
+            pkt = {
+                "source": "1",
+                "destination": "3",
+                "receiver": 3,
+                "packet_rate": 2.0,
+                "duplicate_count": 0,
+                "sequence_anomalies": 0,
+                "ttl": 4,
+                "rssi_instant": -52.0,
+            }
+            self.assertIsNone(de.evaluate(pkt))
+
+        # Relayed packet (ttl=3 < initial_ttl=4) with different RSSI must NOT falsely trigger Spoofing
+        relayed = {
+            "source": "1",
+            "destination": "3",
+            "receiver": 3,
+            "packet_rate": 2.0,
+            "duplicate_count": 0,
+            "sequence_anomalies": 0,
+            "ttl": 3,
+            "rssi_instant": -78.0,
+        }
+        self.assertIsNone(de.evaluate(relayed))
+
+        # Direct spoofed packet (ttl=4, large RSSI jump) triggers SPOOFING
+        spoofed = dict(relayed, ttl=4)
+        verdict = de.evaluate(spoofed)
+        self.assertIsNotNone(verdict)
+        self.assertEqual(verdict.attack_type, "SPOOFING")
+
+        # Moderate DoS flood (18 pkts/s > dynamic limit 10.0) triggers DOS
+        dos = {
+            "source": "1",
+            "destination": "3",
+            "receiver": 3,
+            "packet_rate": 18.0,
+            "duplicate_count": 0,
+            "sequence_anomalies": 0,
+            "ttl": 4,
+            "rssi_instant": -52.0,
+        }
+        verdict = de.evaluate(dos)
+        self.assertIsNotNone(verdict)
+        self.assertEqual(verdict.attack_type, "DOS")
+
+        # Replay attack
+        replay = dict(dos, packet_rate=4.0, duplicate_count=4)
+        verdict = de.evaluate(replay)
+        self.assertIsNotNone(verdict)
+        self.assertEqual(verdict.attack_type, "REPLAY")
+
+        # Rogue node
+        rogue = dict(dos, source="99", packet_rate=2.0)
+        verdict = de.evaluate(rogue)
+        self.assertIsNotNone(verdict)
+        self.assertEqual(verdict.attack_type, "ROGUE_NODE")
+
+    def test_end_to_end_training_and_cpp_export_in_temp_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            csv_path = tmp_dir / "dataset.csv"
+            models_dir = tmp_dir / "models"
+            header_path = tmp_dir / "TinyMLModel.h"
+
+            generate_dataset(csv_path, samples_per_class=100, seed=7)
+            report = train_and_evaluate(csv_path, models_dir, seed=7)
+            self.assertEqual(set(report["classes"]), set(CLASSES))
+            self.assertGreaterEqual(report["models"][report["selected_backend_model"]]["test_accuracy"], 0.95)
+
+            export_to_cpp(models_dir / "tinyml_tree.joblib", header_path)
+            content = header_path.read_text(encoding="utf-8")
+            self.assertIn("tinyml_predict_with_conf", content)
+            self.assertIn("TINYML_DOS", content)
+            self.assertIn("TINYML_SPOOFING", content)
+
+    def test_fastapi_loads_ml_model_and_logs_on_device_alert(self) -> None:
+        cfg.SIMULATE = True
+        from backend.server import app
+
+        with TestClient(app) as client:
+            status = client.get("/api/status").json()
+            self.assertIsNotNone(status["ml_model"])
+
+            # Simulate an on-device TinyML ALERT arriving from Node 3
+            r = client.post("/api/telemetry", json={
+                "type": "ALERT", "src": 4, "dst": 3, "receiver": 3,
+                "action": "DETECTED", "threat": "DOS",
+            })
+            self.assertEqual(r.status_code, 200)
+            events = client.get("/api/events?limit=10").json()
+            self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "LOG_ONLY" for e in events))
+
+
+if __name__ == "__main__":
+    unittest.main()
