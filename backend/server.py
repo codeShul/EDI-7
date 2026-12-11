@@ -289,14 +289,14 @@ async def lifespan(app: FastAPI):
         logger.warning("Generated gateway access token: %s", app.state.api_token)
     app.state.db = DatabaseEngine(config.DB_PATH)
     await app.state.db.init_db()
-    # Preserve incident history and existing isolation decisions across restarts.
+    # Keep the incident audit history, but start each backend session with an
+    # empty isolation set. Active quarantines are session-scoped for demos and
+    # must not become a persistent blacklist across restarts.
     await app.state.db.register_nodes(config.NODE_IDS)
+    await app.state.db.set_all_nodes_status("HEALTHY")
 
     ml_engine = MLIDSEngine.try_load(config.ML_MODEL_PATH) if config.ML_IDS_ENABLED else None
     app.state.recovery = RecoveryController(config.NODE_IDS, config.LEGITIMATE_NODE_IDS)
-    for node in await app.state.db.get_nodes():
-        if node["status"] == "ISOLATED":
-            app.state.recovery.isolate(int(node["node_id"]))
     app.state.decision_engine = DecisionEngine(
         dos_threshold=config.DOS_PACKET_RATE_THRESHOLD,
         rssi_jump_dbm=config.RSSI_SPOOF_JUMP_DBM,
