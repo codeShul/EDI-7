@@ -77,7 +77,7 @@
     if (s.serial_port) mode.textContent += " (" + s.serial_port + ")";
     mode.setAttribute("data-state", s.mode === "SIMULATED" || s.serial_connected === false ? "warn" : "good");
 
-    document.querySelectorAll(".attack").forEach(function (btn) {
+    document.querySelectorAll(".sim-attack").forEach(function (btn) {
       btn.disabled = !s.attack_simulation;
       btn.title = s.attack_simulation ? "" : "Attack injection needs the built-in simulator as the data source";
     });
@@ -406,7 +406,7 @@
   function wireControls() {
     // Demo controls (only wire if present in the HTML)
     if ($("targetNode")) {
-      document.querySelectorAll(".attack").forEach(function (btn) {
+      document.querySelectorAll(".sim-attack").forEach(function (btn) {
         btn.addEventListener("click", function () {
           runAction(function () {
             return post("/api/simulate/attack", { attack: btn.getAttribute("data-attack"), node_id: targetNode() });
