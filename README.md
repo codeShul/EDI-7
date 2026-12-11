@@ -1,4 +1,9 @@
 # SecureMesh AI
+
+> **Prototype status:** Isolation and route changes are currently modeled by the
+> gateway and are not enforced across the physical mesh. Radio authentication
+> and distributed recovery require further implementation and hardware testing.
+> Do not treat the dashboard's isolation state as proof of radio enforcement.
 An Edge-AI-Based Intrusion Detection and Self-Healing Framework for ESP32 IoT Mesh Networks.
 
 **Team:** [Team name / batch] | **Guide:** [Name] | **Institute:** [Name]

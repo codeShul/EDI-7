@@ -113,6 +113,17 @@ def _packet_view(packet: dict, status: str, **extra) -> dict:
 async def _apply_verdict(app: FastAPI, verdict: Verdict, prefix: str = "") -> None:
     """Isolate the offending node, record the incident, and notify the dashboard."""
     node_id = int(verdict.node_id)
+    # A spoofing verdict identifies a claimed origin, not an authenticated
+    # attacker. Isolating that ID would let an attacker disable an innocent node.
+    if verdict.attack_type == "SPOOFING":
+        now = time.time()
+        if now - app.state.spoof_alerts.get(node_id, 0.0) >= 5.0:
+            app.state.spoof_alerts[node_id] = now
+            await record_event(app, "SPOOFING_DETECTED", node_id,
+                               attack_type="SPOOFING", confidence=verdict.confidence,
+                               action="INVESTIGATE", status="OPEN",
+                               detail=prefix + verdict.detail + "; claimed identity not isolated")
+        return
     recovery = app.state.recovery
     if node_id in recovery.isolated:
         return
@@ -257,17 +268,15 @@ async def _ingest_loop(app: FastAPI) -> None:
 async def lifespan(app: FastAPI):
     app.state.db = DatabaseEngine(config.DB_PATH)
     await app.state.db.init_db()
-    # Clear the old data so graph and logs start fresh on every boot
-    await app.state.db._conn.execute("DELETE FROM security_events")
-    await app.state.db._conn.execute("DELETE FROM telemetry")
-    await app.state.db._conn.execute("DELETE FROM nodes")
-    await app.state.db._conn.commit()
-
+    # Preserve incident history and existing isolation decisions across restarts.
     for node_id in config.NODE_IDS:
-        await app.state.db.upsert_node(str(node_id), status="HEALTHY")
+        await app.state.db.upsert_node(str(node_id))
 
     ml_engine = MLIDSEngine.try_load(config.ML_MODEL_PATH) if config.ML_IDS_ENABLED else None
     app.state.recovery = RecoveryController(config.NODE_IDS)
+    for node in await app.state.db.get_nodes():
+        if node["status"] == "ISOLATED":
+            app.state.recovery.isolate(int(node["node_id"]))
     app.state.decision_engine = DecisionEngine(
         dos_threshold=config.DOS_PACKET_RATE_THRESHOLD,
         rssi_jump_dbm=config.RSSI_SPOOF_JUMP_DBM,
@@ -284,15 +293,18 @@ async def lifespan(app: FastAPI):
     )
     app.state.aggregator = PacketAggregator(config.TELEMETRY_WINDOW_SECONDS)
     app.state.source = get_source()
+    sync_source(app)
     app.state.node_touch = {}
     app.state.blocked_counts = {}
     app.state.blocked_last_emit = {}
+    app.state.spoof_alerts = {}
     app.state.ingest_task = asyncio.create_task(_ingest_loop(app))
 
     logger.info("SecureMesh AI gateway ready — nodes=%s simulate=%s", config.NODE_IDS, config.SIMULATE)
     yield
 
     app.state.ingest_task.cancel()
+    await app.state.ingest_task
     await app.state.db.close()
 
 

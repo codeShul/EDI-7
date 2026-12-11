@@ -402,6 +402,10 @@ class SimulatedGatewayStream:
             self._seq[rogue] = self._seq.get(rogue, 0) + 1
             self._queue.append(self._rx(rogue, self._seq[rogue], self._rssi(rogue, -70.0)))
             return 0.3
+        if label == "Drop_Anomaly":
+            self._seq[ATTACKER_ID] = self._seq.get(ATTACKER_ID, 0) + 10
+            self._queue.append(self._rx(ATTACKER_ID, self._seq[ATTACKER_ID], self._rssi(ATTACKER_ID)))
+            return 0.1
         return 1.0
 
     def get_next_message(self) -> dict:
@@ -411,7 +415,7 @@ class SimulatedGatewayStream:
 
             now = time.time()
             label, _ = self.gt_reader.get_ground_truth(now)
-            attacking = label in ("DoS", "Replay", "Spoofing", "Rogue_Node")
+            attacking = label in ("DoS", "Replay", "Spoofing", "Rogue_Node", "Drop_Anomaly")
 
             if now >= self._next_tick:
                 self._next_tick = max(self._next_tick + 1.0, now + 0.5)
@@ -551,6 +555,21 @@ class DatasetGenerator:
             self.rows_unobservable += 1
             return
 
+        # Rows describe a specific origin, not the network-wide attack phase.
+        # Spoofing and blackhole phases cannot be attributed from this schema:
+        # a claimed source may be forged and an absent packet has no RX row.
+        # Do not manufacture ground truth for those ambiguous observations.
+        if label in ("Spoofing", "Blackhole"):
+            self.rows_unobservable += 1
+            return
+        if label != "Normal":
+            origin = message.get("target", message.get("src")) if kind == "TELEMETRY" else message.get("src", message.get("source"))
+            params = self.gt_reader.parameters()
+            attacker = (params.get("unauthorized_id", 99) if label == "Rogue_Node"
+                        else getattr(self.gt_reader, "cached_payload", {}).get("attacker_id", ATTACKER_ID))
+            if str(origin) != str(attacker):
+                label = "Normal"
+
         if kind == "RX":
             self.write_row(metrics, label)
             detail = "Link: %s->%s | Rate: %.1f pkts/s" % (
@@ -567,7 +586,7 @@ class DatasetGenerator:
     def shutdown(self):
         self.running = False
         print(f"\nCaptured {self.rows_written} rows ({self.rows_discarded} transition rows dropped, "
-              f"{self.rows_unobservable} rogue-phase rows skipped, {self.lines_ignored} other lines ignored).")
+              f"{self.rows_unobservable} unattributable rows skipped, {self.lines_ignored} other lines ignored).")
         for lbl, count in sorted(self.label_counts.items()):
             pct = (count / self.rows_written * 100) if self.rows_written > 0 else 0
             print(f"  {lbl:12s}: {count:5d} ({pct:5.1f}%)")

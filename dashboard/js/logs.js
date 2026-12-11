@@ -26,6 +26,9 @@ var Logs = (function () {
       ? "mesh recalculated, " + route.active_links + "/" + route.total_links + " links healthy" : "";
 
     switch (e.event_type) {
+      case "SPOOFING_DETECTED":
+        return [{ time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: "INVESTIGATE",
+          message: e.detail || "Spoofed identity detected; attacker is not verified" }];
       case "ATTACK_DETECTED":
         return [
           { time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: "ISOLATE",

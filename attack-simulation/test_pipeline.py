@@ -24,8 +24,8 @@ TELEMETRY_COLUMNS = ["timestamp", "reporter", "target", "rate", "avg_rssi", "dro
 # A rogue node ID (99) is outside the 1-5 range the firmware's TELEMETRY covers,
 # so it can only be captured in the `features` format (built from RX lines).
 FORMATS = {
-    "telemetry": (TELEMETRY_COLUMNS, {"Normal", "DoS", "Replay", "Spoofing", "Blackhole"}),
-    "features": (FEATURE_COLUMNS, {"Normal", "DoS", "Replay", "Spoofing", "Blackhole", "Rogue_Node"}),
+    "telemetry": (TELEMETRY_COLUMNS, {"Normal", "DoS", "Replay"}),
+    "features": (FEATURE_COLUMNS, {"Normal", "DoS", "Replay", "Rogue_Node"}),
 }
 
 
@@ -116,12 +116,11 @@ def run_auto_cycle(root: Path, workdir: Path) -> None:
         if not order_seen or order_seen[-1] != label:
             order_seen.append(label)
 
-    expected_cycle = ["DoS", "Replay", "Spoofing", "Drop_Anomaly"]
-    assert order_seen[0] == "DoS", f"[auto-cycle] must start with DoS immediately: {order_seen}"
-    # order_seen should be a slice of the repeating cycle (allow wrap-around)
-    doubled = expected_cycle * 3
-    joined = ",".join(order_seen)
-    assert joined in ",".join(doubled), f"[auto-cycle] wrong cycle order: {order_seen}"
+    assert {"DoS", "Replay", "Drop_Anomaly"}.issubset(labels_seen), order_seen
+    assert "Spoofing" not in labels_seen, "ambiguous spoofed identities must not be labeled"
+    for row in rows:
+        if row[-1] in {"DoS", "Replay", "Drop_Anomaly"}:
+            assert row[2] == "4", f"attack label applied to another peer: {row}"
     print(f"[auto-cycle] label order: {order_seen}")
 
 

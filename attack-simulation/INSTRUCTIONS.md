@@ -1,5 +1,10 @@
 # SecureMesh AI — Attack Simulation Suite Manual
 
+> The collector now labels attack rows only when their peer identity is
+> attributable. Spoofing and blackhole phases are skipped because this schema
+> cannot reliably identify their physical origin or missing packets. The
+> checked-in attack.csv predates this correction; regenerate it before use.
+
 This folder contains the complete attack orchestration and dataset generation toolkit for Member 2 of the SecureMesh AI project.
 
 It generates labeled CSV datasets (DoS, Replay, Spoofing, Drop_Anomaly, Rogue Node, Blackhole) from the ESP32 mesh testbed for Member 3's ML intrusion detection pipeline.

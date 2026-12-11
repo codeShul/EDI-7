@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -16,6 +17,23 @@ from ml.training.train_models import train_and_evaluate
 
 
 class TestMLPipeline(unittest.TestCase):
+    def test_history_and_isolation_survive_restart_and_spoof_does_not_isolate_claimed_node(self) -> None:
+        from backend.server import app
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "SIMULATE", True):
+            with TestClient(app) as client:
+                response = client.post("/api/telemetry", json={
+                    "type": "ALERT", "src": 1, "receiver": 3,
+                    "action": "DETECTED", "threat": "SPOOFING",
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(1, client.get("/api/topology").json()["isolated"])
+                self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
+                self.assertEqual(client.post("/api/control/isolate", json={"node_id": 4}).status_code, 200)
+            with TestClient(app) as client:
+                self.assertIn(4, client.get("/api/topology").json()["isolated"])
+                self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
+
     def test_ml_engine_loads_trained_model_and_classifies_all_classes(self) -> None:
         engine = MLIDSEngine.try_load()
         self.assertIsNotNone(engine)
@@ -125,7 +143,7 @@ class TestMLPipeline(unittest.TestCase):
         cfg.SIMULATE = True
         from backend.server import app
 
-        with TestClient(app) as client:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), TestClient(app) as client:
             status = client.get("/api/status").json()
             self.assertIsNotNone(status["ml_model"])
 
