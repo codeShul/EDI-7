@@ -118,16 +118,29 @@ def run_auto_cycle(root: Path, workdir: Path) -> None:
 
     assert {"DoS", "Replay", "Drop_Anomaly"}.issubset(labels_seen), order_seen
     assert "Spoofing" not in labels_seen, "ambiguous spoofed identities must not be labeled"
+    from dataset_generator import ATTACKER_ID
     for row in rows:
         if row[-1] in {"DoS", "Replay", "Drop_Anomaly"}:
-            assert row[2] == "4", f"attack label applied to another peer: {row}"
+            assert row[2] == str(ATTACKER_ID), f"attack label applied to another peer: {row}"
     print(f"[auto-cycle] label order: {order_seen}")
 
 
 def check_schema_parsing() -> None:
     """The generator must understand the gateway's unified JSON lines."""
     sys.path.insert(0, str(Path(__file__).parent.resolve()))
-    from dataset_generator import RollingMetricsAggregator, classify
+    from dataset_generator import ATTACKER_ID, GroundTruthReader, RollingMetricsAggregator, SimulatedGatewayStream, classify
+
+    # An explicit scenario attacker ID must also be used by the simulated
+    # packets, so the ground-truth label applies to the actual sender.
+    reader = GroundTruthReader(Path("unused-ground-truth.json"))
+    reader.cached_payload = {"attacker_id": 4}
+    stream = SimulatedGatewayStream(reader)
+    stream._attack_frame("DoS")
+    assert stream._queue.popleft()["src"] == 4
+
+    identity_check = RollingMetricsAggregator()
+    assert identity_check.ingest({"src": 1, "dst": 2})["node_identity_status"] == 0
+    assert identity_check.ingest({"src": ATTACKER_ID, "dst": 1})["node_identity_status"] == 1
 
     tx = {"type": "TX", "src": 1, "dst": 3, "seq": 105, "pkt_type": "DATA", "ttl": 4, "rssi": 0,
           "receiver": 1, "hop": 2, "action": "SENT", "delivery": "SUCCESS", "rate": 0,

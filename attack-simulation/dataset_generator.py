@@ -37,6 +37,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import random
 import signal
 import sys
@@ -71,15 +72,15 @@ FEATURE_COLUMNS = [
 ]
 CSV_COLUMNS = FEATURE_COLUMNS  # backwards-compatible name
 
-# Authorized nodes in the mesh
-AUTHORIZED_NODES = {1, 2, 3, 4, 5, "1", "2", "3", "4", "5", "NODE_01", "NODE_02", "NODE_03", "NODE_04", "NODE_05"}
-
 ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "today").lower()
 if ROLE_PROFILE not in ("today", "original"):
     raise ValueError("SECUREMESH_ROLE_PROFILE must be 'today' or 'original'")
 GATEWAY_ID = 1
 ATTACKER_ID = 3 if ROLE_PROFILE == "today" else 5
 LEGITIMATE_NODES = (1, 2) if ROLE_PROFILE == "today" else (1, 2, 3, 4)
+AUTHORIZED_NODES = {str(node) for node in LEGITIMATE_NODES} | {
+    f"NODE_{node:02d}" for node in LEGITIMATE_NODES
+}
 
 LABEL_MAP = {
     "DOS": "DoS",
@@ -387,14 +388,15 @@ class SimulatedGatewayStream:
     def _attack_frame(self, label: str) -> float:
         """Queue one frame for the active attack; returns the delay to the next."""
         params = self.gt_reader.parameters()
+        attacker_id = int(getattr(self.gt_reader, "cached_payload", {}).get("attacker_id", ATTACKER_ID))
         if label == "DoS":
-            self._seq[ATTACKER_ID] = self._seq.get(ATTACKER_ID, 0) + 1
-            self._queue.append(self._rx(ATTACKER_ID, self._seq[ATTACKER_ID], self._rssi(ATTACKER_ID)))
+            self._seq[attacker_id] = self._seq.get(attacker_id, 0) + 1
+            self._queue.append(self._rx(attacker_id, self._seq[attacker_id], self._rssi(attacker_id)))
             return random.uniform(0.015, 0.03)
         if label == "Replay":
             seq = self.REPLAY_BASE + self.REPLAY_PATTERN[self._replay_step % len(self.REPLAY_PATTERN)]
             self._replay_step += 1
-            self._queue.append(self._rx(ATTACKER_ID, seq, self._rssi(ATTACKER_ID)))
+            self._queue.append(self._rx(attacker_id, seq, self._rssi(attacker_id)))
             return 0.2
         if label == "Spoofing":
             spoofed = int(params.get("target_node_id", 2))
@@ -407,8 +409,8 @@ class SimulatedGatewayStream:
             self._queue.append(self._rx(rogue, self._seq[rogue], self._rssi(rogue, -70.0)))
             return 0.3
         if label == "Drop_Anomaly":
-            self._seq[ATTACKER_ID] = self._seq.get(ATTACKER_ID, 0) + 10
-            self._queue.append(self._rx(ATTACKER_ID, self._seq[ATTACKER_ID], self._rssi(ATTACKER_ID)))
+            self._seq[attacker_id] = self._seq.get(attacker_id, 0) + 10
+            self._queue.append(self._rx(attacker_id, self._seq[attacker_id], self._rssi(attacker_id)))
             return 0.1
         return 1.0
 
