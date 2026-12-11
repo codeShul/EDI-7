@@ -90,10 +90,11 @@ def train_and_evaluate(dataset_path: Path = DEFAULT_OUTPUT, models_dir: Path = M
         }
         fitted[name] = clf
 
-    # Prefer Random Forest if tied or better than Decision Tree on test F1
+    # Select using training-only cross-validation; the held-out test set must
+    # not influence model selection.
     best_name = max(
         results.keys(),
-        key=lambda k: (results[k]["test_f1_macro"], 1 if k == "random_forest" else 0),
+        key=lambda k: (results[k]["cv_f1_mean"], 1 if k == "random_forest" else 0),
     )
 
     models_dir.mkdir(parents=True, exist_ok=True)

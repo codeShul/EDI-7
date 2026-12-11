@@ -308,17 +308,12 @@
       });
       if ($("btnIsolate")) $("btnIsolate").addEventListener("click", function () {
         var id = targetNode();
-        runAction(async function () {
-          var result = await post("/api/control/isolate", { node_id: id });
-          result.commandSent = await SerialBridge.send("ISOLATE_NODE_" + id);
-          return result;
-        }, function (r) {
-          return "N" + id + " isolated." + (r.commandSent ? " ISOLATE_NODE_" + id + " sent to the gateway." : "");
-        });
+        runAction(function () { return post("/api/control/isolate", { node_id: id }); },
+          function () { return "N" + id + " isolated in the gateway model only."; });
       });
       if ($("btnRestore")) $("btnRestore").addEventListener("click", function () {
         runAction(function () { return post("/api/control/restore", { node_id: targetNode() }); },
-          function () { return "N" + targetNode() + " restored."; });
+          function () { return "N" + targetNode() + " restored in the gateway model only."; });
       });
       $("targetNode").addEventListener("change", function () {
         var id = targetNode();

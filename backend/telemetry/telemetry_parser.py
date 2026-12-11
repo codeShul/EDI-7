@@ -22,7 +22,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-RECENT_FRAMES_PER_SENDER = 64  # how many (seq, ttl) pairs are remembered for repeat detection
+RECENT_FRAMES_PER_SENDER = 64  # sequence-number width of the replay window
 
 
 @dataclass
@@ -34,7 +34,7 @@ class _LinkWindow:
 @dataclass
 class _SenderState:
     max_seq: Optional[int] = None
-    recent: deque = field(default_factory=lambda: deque(maxlen=RECENT_FRAMES_PER_SENDER))
+    recent: set[tuple[int, Optional[int]]] = field(default_factory=set)
 
 
 class PacketAggregator:
@@ -53,6 +53,10 @@ class PacketAggregator:
         src, dst = int(packet["src"]), int(packet["dst"])
         seq = packet.get("seq")
         ttl = packet.get("ttl")
+        if seq is not None and (not isinstance(seq, int) or not 0 <= seq <= 0xFFFFFFFF):
+            return None
+        if ttl is not None and (not isinstance(ttl, int) or not 0 <= ttl <= 255):
+            return None
         rssi = packet.get("rssi")
         if rssi == 0:  # gateway-originated packet: no reception, so no RSSI
             rssi = None
@@ -62,12 +66,18 @@ class PacketAggregator:
         is_gap = False
         if seq is not None:
             sender = self._senders.setdefault(src, _SenderState())
-            if (seq, ttl) in sender.recent:
+            # Reject frames older than the retained reordering window as well as
+            # exact duplicates within it. A sender restart needs a session ID.
+            if ((seq, ttl) in sender.recent or
+                    (sender.max_seq is not None and seq <= sender.max_seq - RECENT_FRAMES_PER_SENDER)):
                 is_dup = True
             elif sender.max_seq is not None and seq > sender.max_seq + 1:
                 is_gap = True  # informational: unicast frames to other nodes are never heard here
-            sender.recent.append((seq, ttl))
             sender.max_seq = seq if sender.max_seq is None else max(sender.max_seq, seq)
+            cutoff_seq = sender.max_seq - RECENT_FRAMES_PER_SENDER
+            sender.recent = {frame for frame in sender.recent if frame[0] > cutoff_seq}
+            if seq > cutoff_seq:
+                sender.recent.add((seq, ttl))
 
         link = self._links.setdefault((src, dst), _LinkWindow())
         link.samples.append((now, rssi, is_dup, is_gap))

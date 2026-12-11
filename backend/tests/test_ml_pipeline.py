@@ -17,6 +17,19 @@ from ml.training.train_models import train_and_evaluate
 
 
 class TestMLPipeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._model_tmp = tempfile.TemporaryDirectory()
+        root = Path(cls._model_tmp.name)
+        dataset = root / "dataset.csv"
+        cls._models_dir = root / "models"
+        generate_dataset(dataset, samples_per_class=100, seed=7)
+        train_and_evaluate(dataset, cls._models_dir, seed=7)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._model_tmp.cleanup()
+
     def test_history_and_isolation_survive_restart_and_spoof_does_not_isolate_claimed_node(self) -> None:
         from backend.server import app
 
@@ -29,13 +42,17 @@ class TestMLPipeline(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn(1, client.get("/api/topology").json()["isolated"])
                 self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
+                client.post("/api/telemetry", json={"type": "ALERT", "src": 2, "receiver": 3,
+                            "action": "LOG_ONLY", "threat": "DOS"})
+                self.assertNotIn(2, client.get("/api/topology").json()["isolated"])
+                self.assertTrue(any(e["action"] == "LOG_ONLY" for e in client.get("/api/events").json()))
                 self.assertEqual(client.post("/api/control/isolate", json={"node_id": 4}).status_code, 200)
             with TestClient(app) as client:
                 self.assertIn(4, client.get("/api/topology").json()["isolated"])
                 self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
 
     def test_ml_engine_loads_trained_model_and_classifies_all_classes(self) -> None:
-        engine = MLIDSEngine.try_load()
+        engine = MLIDSEngine.try_load(self._models_dir / "ids_model.joblib")
         self.assertIsNotNone(engine)
 
         cases = [
@@ -51,7 +68,7 @@ class TestMLPipeline(unittest.TestCase):
             self.assertGreaterEqual(conf, 0.70)
 
     def test_decision_engine_with_ml_detects_attacks_and_preserves_relay_guard(self) -> None:
-        ml_engine = MLIDSEngine.try_load()
+        ml_engine = MLIDSEngine.try_load(self._models_dir / "ids_model.joblib")
         self.assertIsNotNone(ml_engine)
 
         de = DecisionEngine(
@@ -143,7 +160,7 @@ class TestMLPipeline(unittest.TestCase):
         cfg.SIMULATE = True
         from backend.server import app
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), TestClient(app) as client:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "ML_MODEL_PATH", str(self._models_dir / "ids_model.joblib")), TestClient(app) as client:
             status = client.get("/api/status").json()
             self.assertIsNotNone(status["ml_model"])
 

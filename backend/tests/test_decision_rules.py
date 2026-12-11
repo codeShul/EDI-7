@@ -7,6 +7,19 @@ from backend.decision_engine.decision_rules import DecisionEngine
 
 
 class TestAdaptiveDosThreshold(unittest.TestCase):
+    def test_uncertain_ml_does_not_suppress_rogue_or_replay_rules(self) -> None:
+        class UncertainModel:
+            model_name = "uncertain"
+
+            def predict(self, features):
+                return "ROGUE_NODE", 0.6
+
+        engine = self._make_engine(ml_engine=UncertainModel())
+        packet = {"source": "99", "destination": "3", "packet_rate": 1, "ttl": 4}
+        self.assertEqual(engine.evaluate(packet).attack_type, "ROGUE_NODE")
+        packet.update(source="1", duplicate_count=3)
+        self.assertEqual(engine.evaluate(packet).attack_type, "REPLAY")
+
     def _make_engine(self, **kwargs) -> DecisionEngine:
         defaults = dict(
             dos_threshold=30.0,

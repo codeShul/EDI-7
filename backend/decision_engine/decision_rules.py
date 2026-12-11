@@ -149,14 +149,7 @@ class DecisionEngine:
                     f"ML ({self.ml_engine.model_name}) detected {attack_type} "
                     f"(rate={rate:.1f}/{limit:.1f} pkts/s, dup={duplicates}, dRSSI={rssi_delta:.1f} dBm)",
                 )
-            # Only update normal baselines when classified NORMAL (poisoning guard)
-            if rate <= limit:
-                self._update_rate_baseline(rate_state, rate)
-            if rssi is not None and rssi_delta < self.rssi_jump_dbm:
-                self._rssi_baseline[rssi_link_key] = rssi if rssi_baseline is None else 0.7 * rssi_baseline + 0.3 * rssi
-            return None
-
-        # Rule-based fallback path
+        # Apply deterministic checks even if ML reports normal or is uncertain.
         if not is_known:
             return Verdict(source, "ROGUE_NODE", 0.95,
                             f"Unregistered node {source} transmitting on the mesh")

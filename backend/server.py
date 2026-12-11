@@ -213,7 +213,10 @@ async def handle_alert(app: FastAPI, alert: dict) -> dict:
     model (isolate the attacker) so the topology and logs reflect it."""
     detected_by = alert["detected_by"]
     who = f"N{detected_by}" if detected_by is not None else "a mesh node"
-    if alert["action"] in ("ISOLATED", "DETECTED", "ALERT", "LOG_ONLY"):
+    if alert["action"] == "LOG_ONLY":
+        await record_event(app, "DEVICE_ALERT", alert["attacker"], attack_type=alert["threat"],
+                           action="LOG_ONLY", status="OPEN", detail=f"Reported by {who}; no isolation requested")
+    elif alert["action"] in ("ISOLATED", "DETECTED", "ALERT"):
         await _apply_verdict(
             app,
             Verdict(str(alert["attacker"]), alert["threat"], None, f"threat classified on-device by {who}"),

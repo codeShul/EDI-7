@@ -36,12 +36,8 @@ void update_telemetry(uint8_t sender_id, uint32_t seq_num, int rssi) {
         telemetry_table[sender_id].duplicate_count++;
     }
 
-    // Detect missing sequence numbers (Packet Drops / Blackhole)
-    if (telemetry_table[sender_id].last_seq_num > 0 && seq_num > telemetry_table[sender_id].last_seq_num + 1) {
-        uint32_t gap = seq_num - telemetry_table[sender_id].last_seq_num - 1;
-        telemetry_table[sender_id].dropped_packets += gap;
-        telemetry_table[sender_id].window_drops += gap;
-    }
+    // A sender's counter is shared across all destinations. Gaps observed at
+    // one receiver therefore cannot be interpreted as dropped packets.
 
     if (seq_num > telemetry_table[sender_id].last_seq_num) {
         telemetry_table[sender_id].last_seq_num = seq_num;

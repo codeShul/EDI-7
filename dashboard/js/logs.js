@@ -33,8 +33,8 @@ var Logs = (function () {
         return [
           { time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: "ISOLATE",
             message: "[" + e.attack_type + "] " + (e.detail || "Attack detected") + " (confidence " + pct(e.confidence) + ")" },
-          { time: t, level: "HEAL", source: "Gateway", category: "healing", action: "Isolate + reroute",
-            message: "Node " + e.node_id + " isolated" + (links ? "; " + links : "") }
+          { time: t, level: "HEAL", source: "Gateway", category: "healing", action: "Model updated",
+            message: "Node " + e.node_id + " isolated in gateway model" + (links ? "; " + links : "") }
         ];
       case "MANUAL_ISOLATE":
         return [{ time: t, level: "INFO", source: "Operator", category: "healing", action: "ISOLATE",
