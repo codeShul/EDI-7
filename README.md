@@ -213,3 +213,27 @@ python -m unittest discover -s backend/tests -v
 
 ## License
 Private — Academic Project
+
+
+### Firmware model training
+
+The ESP32 runs the decision tree in `firmware/common/TinyMLModel.h` without a PC
+model. The C++ branches and thresholds are exported from the trained tree. The
+current training data is synthetic, and its scores measure synthetic samples.
+Evaluate a replacement using separately collected and labeled hardware traffic
+before relying on it for real attack detection.
+
+To reproduce the bundled model, regenerate the dataset before training:
+
+```powershell
+python -m ml.training.generate_dataset
+python -m ml.training.train_models
+python -m ml.inference.model_export_c
+```
+
+Recompile and flash each normal node after changing the header. Unknown-sender
+windows use the same firmware model with a cold-start rate limit and zero values
+for features without a trusted baseline. Alerts are printed locally, so a
+non-gateway node's alert needs a reporting mechanism before it can reach the
+PC through Node 1. Firmware-wide quarantine and authenticated commands remain
+outside the current implementation.

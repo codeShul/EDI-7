@@ -30,4 +30,6 @@ SERIAL_BAUDRATE = int(os.getenv("SECUREMESH_BAUDRATE", "115200"))
 
 DB_PATH = os.getenv("SECUREMESH_DB_PATH", str(Path(__file__).parent / "securemesh.db"))
 
+INITIAL_TTL = 4  # Matches firmware/common/MeshConfig.h for simulated frames.
+
 TELEMETRY_WINDOW_SECONDS = float(os.getenv("SECUREMESH_WINDOW_SECONDS", "2.0"))

@@ -56,7 +56,10 @@ def _sample_dos(rng: random.Random) -> list:
     dup_count = rng.randint(0, 2)
     seq_anomalies = rng.randint(0, 4)
     rssi_delta = round(abs(rng.gauss(0.0, 3.5)), 2)
-    return [rate, rate_ratio, dup_count, seq_anomalies, rssi_delta, 1, "DoS"]
+    known = rng.choice([0, 1])
+    if not known:
+        rate_ratio, seq_anomalies, rssi_delta = round(rate / 30.0, 3), 0, 0.0
+    return [rate, rate_ratio, dup_count, seq_anomalies, rssi_delta, known, "DoS"]
 
 
 def _sample_replay(rng: random.Random) -> list:
@@ -66,7 +69,10 @@ def _sample_replay(rng: random.Random) -> list:
     dup_count = rng.randint(3, 18)
     seq_anomalies = rng.randint(0, 2)
     rssi_delta = round(abs(rng.gauss(0.0, 3.5)), 2)
-    return [rate, rate_ratio, dup_count, seq_anomalies, rssi_delta, 1, "Replay"]
+    known = rng.choice([0, 1])
+    if not known:
+        rate_ratio, seq_anomalies, rssi_delta = round(rate / 30.0, 3), 0, 0.0
+    return [rate, rate_ratio, dup_count, seq_anomalies, rssi_delta, known, "Replay"]
 
 
 def _sample_spoofing(rng: random.Random) -> list:
@@ -86,7 +92,7 @@ def _sample_rogue(rng: random.Random) -> list:
     dup_count = rng.randint(0, 2)
     seq_anomalies = rng.randint(0, 4)
     rssi_delta = round(rng.uniform(0.0, 25.0), 2)
-    return [rate, rate_ratio, dup_count, seq_anomalies, rssi_delta, 0, "Rogue_Node"]
+    return [rate, round(rate / 30.0, 3), dup_count, 0, 0.0, 0, "Rogue_Node"]
 
 
 GENERATORS = {

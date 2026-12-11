@@ -45,7 +45,6 @@ unsigned long last_l2_alert_ms = 0;
 // Track unregistered transmitters long enough to distinguish a flood or replay
 // from an ordinary rogue-node frame. One attacker board is expected in the demo.
 static const uint8_t UNREGISTERED_WINDOW_COUNT = 4;
-static const uint16_t UNREGISTERED_DOS_PACKET_LIMIT = 30;
 UnregisteredWindow unregistered_windows[UNREGISTERED_WINDOW_COUNT] = {};
 
 bool is_known_mac_for_id(uint8_t id, const uint8_t *mac) {
@@ -102,37 +101,44 @@ void emit_unregistered_alert(uint8_t sender_id, uint32_t seq, int rssi, const ch
 }
 
 void evaluate_unregistered_frame(const network_packet& pkt, int rssi, const uint8_t *src_mac) {
-    uint32_t now_ms = millis();
-    UnregisteredWindow *window = window_for_unregistered_mac(src_mac, now_ms);
-    if (window == nullptr) {
-        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "ROGUE_NODE");
-        return;
-    }
-
-    if (now_ms - window->started_ms >= 1000) {
-        if (window->packets > 0 && !window->classified) {
-            emit_unregistered_alert(pkt.sender_id, window->last_seq, rssi, "ROGUE_NODE");
+    portENTER_CRITICAL(&telemetry_lock);
+    UnregisteredWindow *window = window_for_unregistered_mac(src_mac, millis());
+    if (window != nullptr) {
+        if (window->packets < UINT16_MAX) {
+            ++window->packets;
+            window->rssi_sum += rssi;
         }
-        window->started_ms = now_ms;
-        window->packets = 0;
-        window->duplicates = 0;
-        window->has_seq = false;
-        window->classified = false;
+        if (window->has_seq && pkt.seq_num <= window->last_seq && window->duplicates < UINT8_MAX) {
+            ++window->duplicates;
+        }
+        if (!window->has_seq || pkt.seq_num > window->last_seq) window->last_seq = pkt.seq_num;
+        window->has_seq = true;
+        window->sender_id = pkt.sender_id;
     }
+    portEXIT_CRITICAL(&telemetry_lock);
+}
 
-    ++window->packets;
-    if (window->has_seq && pkt.seq_num <= window->last_seq) {
-        if (window->duplicates < UINT8_MAX) ++window->duplicates;
-    }
-    if (!window->has_seq || pkt.seq_num > window->last_seq) window->last_seq = pkt.seq_num;
-    window->has_seq = true;
+void process_unregistered_windows() {
+    for (uint8_t i = 0; i < UNREGISTERED_WINDOW_COUNT; ++i) {
+        portENTER_CRITICAL(&telemetry_lock);
+        UnregisteredWindow snapshot = unregistered_windows[i];
+        unregistered_windows[i].packets = 0;
+        unregistered_windows[i].duplicates = 0;
+        unregistered_windows[i].rssi_sum = 0;
+        portEXIT_CRITICAL(&telemetry_lock);
+        if (!snapshot.used || snapshot.packets == 0) continue;
 
-    if (window->duplicates >= 3) {
-        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "REPLAY");
-        window->classified = true;
-    } else if (window->packets >= UNREGISTERED_DOS_PACKET_LIMIT) {
-        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "DOS");
-        window->classified = true;
+        int avg_rssi = snapshot.rssi_sum / snapshot.packets;
+        float confidence = 0.0f;
+        // Unknown senders have no trusted baseline. Use the cold-start limit
+        // from the registered-peer path until a trustworthy baseline exists.
+        int threat = tinyml_predict_with_conf(snapshot.packets, snapshot.packets / 30.0f,
+                                               snapshot.duplicates, 0.0f, 0.0f, 0.0f,
+                                               &confidence);
+        if (threat != TINYML_NORMAL && confidence >= 0.70f) {
+            emit_unregistered_alert(snapshot.sender_id, snapshot.last_seq, avg_rssi,
+                                    tinyml_threat_name(threat));
+        }
     }
 }
 
@@ -301,6 +307,7 @@ void loop() {
 
     if (current_time - last_telemetry_time >= 1000) {
         last_telemetry_time = current_time;
+        process_unregistered_windows();
         // Print telemetry using the same unified JSON schema
         for (int i = 1; i <= 5; i++) {
             portENTER_CRITICAL(&telemetry_lock);

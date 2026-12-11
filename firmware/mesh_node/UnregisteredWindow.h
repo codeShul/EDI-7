@@ -13,7 +13,8 @@ struct UnregisteredWindow {
     uint32_t last_seq;
     uint8_t duplicates;
     bool has_seq;
-    bool classified;
+    uint8_t sender_id;
+    int32_t rssi_sum;
 };
 
 #endif // SECUREMESH_UNREGISTERED_WINDOW_H
