@@ -270,7 +270,9 @@ class SerialSource(TelemetrySource):
 
 def get_source() -> TelemetrySource:
     if config.SIMULATE:
-        return SimulatedSource(config.NODE_IDS)
+        source = SimulatedSource(config.NODE_IDS)
+        source.enabled = not config.SIMULATOR_START_PAUSED
+        return source
 
     try:
         import serial

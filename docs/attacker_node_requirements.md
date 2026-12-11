@@ -1,96 +1,22 @@
 # Attacker Node Requirements & Context
 
-The repository supports two separate setups. **Today:** Node 1 gateway, Node 2 legitimate peer, Node 3 attacker. **Original:** Node 1 gateway, Nodes 2-4 legitimate peers, Node 5 attacker.
+The project has two hardware profiles. **Today:** Node 1 gateway, Node 2 legitimate peer, Node 3 attacker. **Original:** Nodes 1–4 legitimate, Node 5 attacker.
 
-## System Context
+## Current control model
 
-We have a decentralized ESP32 mesh network using ESP-NOW.
-- **Gateway:** Node 1 is the gateway in both setups.
-- **Today roles:** Nodes 1 and 2 are legitimate; Node 3 is attacker. Use backend profile `today` and compile the attacker sketch with `ATTACKER_NODE_ID=3`.
-- **Original roles:** Nodes 1-4 are legitimate; Node 5 is attacker. Use backend profile `original` and compile with `ATTACKER_NODE_ID=5` after registering its station MAC.
-- **Normal Behavior:** Nodes 1-3 randomly send packets to each other at a low rate (1-5 packets per second). The `TelemetryEngine` tracks packet rate, RSSI, and dropped packets (sequence gaps).
-- **Communication:** All nodes share a common `network_packet` struct and hardcoded MAC address table (`MeshConfig.h`).
+The attacker firmware boots idle. It does not pick a target or transmit until the dashboard sends a command over the attacker's separate USB serial connection. For same-PC wired operation, connect Node 1 and Node 3 to two USB data ports; connect Node 2 to power and the mesh as needed.
 
-## The Goal
+In the dashboard, connect Node 1 using **Connect USB (WebSerial)** and Node 3 using **Connect attacker USB**. Select an attack, target, duration, and packet interval, then use **Start selected attack** or **Stop attack**. The firmware enforces a maximum duration of 300 seconds and returns to idle when the duration expires.
 
-The attacker sketch deliberately violates normal network behavior to exercise the IDS. Node identity and target gateway come from `firmware/common/MeshConfig.h`.
+## Implemented hardware attack modes
 
-## Autonomous Operation Model
+- **DoS:** sends repeated frames to the selected target at the selected interval.
+- **Replay:** repeats a sequence number to exercise duplicate/replay detection.
+- **Spoofing:** changes the packet's claimed sender ID; receivers compare it with the physical source MAC.
+- **Unregistered node:** sends under the demo attacker's ID, which has no trusted MAC entry. Receivers distinguish low-rate rogue traffic from repeated sequence numbers and a high-rate window.
 
-Unlike the earlier design, Node 4 is **not commanded from the PC**. There is no baseline/idle period to wait for a serial command in normal operation:
+The shared frame format and trusted MAC table are in `firmware/common/MeshConfig.h`; attacker implementation is `attack-simulation/esp32_attacker/esp32_attacker.ino`. For today's profile, compile with `ATTACKER_NODE_ID=3`. For the original profile, use `ATTACKER_NODE_ID=5` and register the ESP32-CAM station MAC first.
 
-1. **On boot**, after ESP-NOW init (register peers exactly like a normal node, per "Required Includes & Setup" below), pick **one random target** from the known mesh MAC table (`mesh_macs[1..3]`, i.e. any of nodes 1, 2 or 3 — never itself). Keep that same target for the whole session; do not re-pick per attack phase.
-2. **Immediately** begin the attack cycle — no waiting, no idle state.
-3. **Cycle through all four attacks automatically**, one after another, looping forever:
-   `DoS -> Replay -> Spoofing -> Drop_Anomaly -> DoS -> ...`
-   Each phase runs for a fixed dwell time (`ATTACK_PHASE_DURATION_MS`, 30000 = 30s in the current firmware) before advancing to the next. There is no gap or "NORMAL" phase between them — Node 4 is always attacking once it has booted.
+## Current limits
 
-   The 4th phase is **not** the Blackhole described in "Attack Scenarios to Implement" below — see the note under that section for why, and what the current firmware does instead.
-4. The existing serial `STOP` / `STATUS` commands (see `parseJsonCommand`) may still be kept as an optional manual override/debugging aid, but nothing needs to send `{"mode": ...}` to start it — that handshake from `attack_controller.py` is no longer required for Node 4's own state machine.
-
-### Why this changes the dataset workflow
-
-`attack_controller.py`'s original job — commanding the attacker and broadcasting which attack is active so `dataset_generator.py` can label rows — no longer has anything to synchronize with, since nothing on the PC decides when Node 4 switches modes. Instead:
-
-- Capture a **clean baseline** with Node 4 powered off (or physically disconnected).
-- Then power Node 4 on and start `dataset_generator.py --auto-cycle` (see `attack-simulation/INSTRUCTIONS.md`), which labels rows purely from elapsed time against the same fixed 4-phase schedule described above — no IPC file, no controller process needed.
-- Keep the firmware's dwell time and the generator's `--cycle-phase-s` in sync (both default to 30s).
-
-## Required Includes & Setup
-
-Your `attacker_node.ino` must include the shared configuration so it can interact with the mesh:
-
-```cpp
-#include <WiFi.h>
-#include <esp_now.h>
-#include "../common/MeshConfig.h" // Gives you access to NODE_ID (set to 4) and mesh_macs array
-```
-
-You must initialize ESP-NOW and add peers exactly like a normal node so your packets are accepted by the radio hardware.
-
-## Attack Scenarios to Implement
-
-You need to implement functions to trigger the following attacks, likely controlled via Serial input or a hardware button on Node 4.
-
-### 1. Denial of Service (DoS) Flood
-**Concept:** Overwhelm a target node with excessive traffic.
-**Implementation:**
-- Bypass the normal `delay(1000, 3000)`.
-- Rapidly call `esp_now_send` in a tight loop targeting a specific node (e.g., Node 1).
-- **Expected IDS Trigger:** The target node's `TelemetryEngine` will see the `rate` spike from ~3 pps to 50+ pps.
-
-### 2. Replay Attack
-**Concept:** Send valid, but old, packets to confuse the system.
-**Implementation:**
-- Instead of strictly incrementing `pkt.seq_num` for every packet, intentionally send packets with older sequence numbers (e.g., send seq 100, 101, 102, then send 100 again).
-- **Expected IDS Trigger:** The target node tracks the highest sequence number seen. Receiving older numbers indicates a replay.
-
-### 3. MAC Spoofing (Impersonation)
-**Concept:** Pretend to be another trusted node.
-**Implementation:**
-- Modify the `pkt.sender_id` in your outgoing packet struct. Instead of setting it to `4`, set it to `1` or `2`.
-- Send the packet to Node 1 (Gateway).
-- **Expected IDS Trigger:** Node 3 will see a packet claiming to be from Node 1. However, Node 4 is physically located somewhere else, so the `avg_rssi` (signal strength) received will suddenly jump or drop significantly compared to the real Node 1's historical RSSI.
-
-### 4. Blackhole / Selective Forwarding (Rogue Router) — superseded, see note
-
-**Concept:** Accept packets intended for relaying, but drop them instead.
-**Implementation:**
-- Implement the `OnDataRecv` callback.
-- If a packet is received where `pkt.target_id != NODE_ID` (meaning you are supposed to relay it), **do not** call `esp_now_send` to forward it. Simply drop it.
-- **Expected IDS Trigger:** If Node 1 sends packets to Node 3 via Node 4, Node 3 will never receive them. Node 3's telemetry will show a massive spike in `drops` (missing sequence numbers from Node 1) because the packets disappeared mid-flight.
-
-> **Note (post-"Node 4 excluded from mesh" redesign):** `firmware/mesh_node/mesh_node.ino` now only ever
-> picks a next-hop from nodes 1-3 (`random(1, 4)`), so a normal node will never route through Node 4 —
-> there is no relayed traffic for it to accept-and-drop in the first place. A literal implementation of
-> this section is no longer possible. The current firmware (`esp32_attacker/esp32_attacker.ino`) instead
-> uses this slot to skip sequence numbers under Node 4's own ID (labeled **`Drop_Anomaly`**, not
-> `Rogue_Node` — its sender ID stays `4`, a *known* ID, so it does not produce the `node_identity_status
-> == 1` signature that `attack_characteristics.md` defines for `Rogue_Node`). Treat `Drop_Anomaly` as its
-> own class distinct from both this section and from `Rogue_Node`.
-
-## Development Workflow
-
-1.  **Firmware:** `attack-simulation/esp32_attacker/esp32_attacker.ino` implements the state machine, boot-time target selection, cycle scheduler, and all four attack payloads.
-2.  **Flash Node 4:** Open that folder as the sketch in Arduino IDE and upload it to the ESP32 designated as Node 4.
-3.  **Observe:** For today's setup, power Nodes 1 and 2, then Node 3 attacker. For the original setup, power Nodes 1-4, then Node 5 attacker. Node 1's backend serial feed should show received telemetry. The backend's isolation is currently a software model; radio quarantine is not implemented yet.
+The backend's isolation is a session-scoped software model. Radio-level quarantine is not implemented, so peers still share the ESP-NOW channel. The dashboard-controlled hardware path is distinct from the legacy dataset simulator and its `--auto-cycle` option; manual attack windows must be labeled from actual start/stop times before use as ML ground truth.

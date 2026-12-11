@@ -31,11 +31,12 @@ Node 1 is the gateway in both profiles. Set the same profile name in the backend
 
 ## 3. Hardware Setup
 
-1. **Gateway Node (Node 1):** Plug Node 1 into your PC via USB. This is the node that bridges the mesh network to your computer.
-2. **Close Serial Monitor:** Make sure the Arduino IDE Serial Monitor is **CLOSED**. If it is open, Python cannot read the COM port.
-3. Power the legitimate nodes and attacker listed by the selected profile. Leave Arduino Serial Monitor closed while the backend owns the gateway COM port.
+1. **Gateway Node (Node 1):** Connect Node 1 to the dashboard PC with a USB data cable. The dashboard opens its serial port through Web Serial.
+2. **Attacker Node (today: Node 3):** Connect it to a second USB data port on the same PC. The dashboard opens this port separately to send attack commands.
+3. **Close Serial Monitor:** Close Arduino Serial Monitor and Plotter before connecting either board from the dashboard.
+4. Power Node 2 and any other participating boards. The dashboard and the attacker firmware use separate serial connections; the backend does not open either COM port directly.
 
-Flash the same `firmware/mesh_node/mesh_node.ino` to each normal board over USB using **ESP32 Dev Module** (`esp32:esp32:esp32`). The board uses its registered Wi-Fi station MAC in `firmware/common/MeshConfig.h` to select its node ID. A power cable is sufficient for Node 2 after upload. Its firmware sends a heartbeat directly to Node 1 every three seconds.
+Flash the same `firmware/mesh_node/mesh_node.ino` to each normal board over USB using **ESP32 Dev Module** (`esp32:esp32:esp32`). The board uses its registered Wi-Fi station MAC in `firmware/common/MeshConfig.h` to select its node ID. Flash `attack-simulation/esp32_attacker/esp32_attacker.ino` to Node 3 with `ATTACKER_NODE_ID=3`. Node 3 boots idle and attacks only when commanded from the dashboard.
 
 ## 4. Starting the Backend Server
 
@@ -45,14 +46,13 @@ The Python backend connects to the Gateway ESP32, processes the telemetry, runs 
 2. Run the server using Uvicorn:
 
 ```powershell
-$env:SECUREMESH_SIMULATE="0"
+$env:SECUREMESH_SIMULATE="1"
+$env:SECUREMESH_SIMULATOR_START_PAUSED="1" # prevents synthetic packets during hardware runs
 $env:SECUREMESH_ROLE_PROFILE="today" # change to original for the full project topology
-$env:SECUREMESH_SERIAL_PORT="COM5"  # Use the gateway port listed in Device Manager
 .\.venv\Scripts\python.exe -m uvicorn backend.server:app --host 127.0.0.1 --port 8000
 ```
 
-3. Look at the terminal output. You should see a message saying the server has successfully connected to the COM port and that Uvicorn is running on `http://127.0.0.1:8000`.
-   The server also prints a generated access token; enter it in the dashboard login.
+3. Look for Uvicorn running on `http://127.0.0.1:8000`. The backend prints a generated access token; enter it in the dashboard login.
    Set `SECUREMESH_API_TOKEN` before startup to use a persistent token instead.
 
 ## 4. Opening the Live Dashboard
@@ -61,15 +61,20 @@ The dashboard website (located in the `dashboard/` directory) is automatically h
 
 1. Open a modern web browser (Google Chrome or Microsoft Edge).
 2. Navigate to: [http://localhost:8000](http://localhost:8000)
+3. Sign in with the backend access token.
+4. Click **Connect USB (WebSerial)** and select Node 1's COM9 port.
+5. Click **Connect attacker USB** and select Node 3's different COM port.
+6. Choose the attack, target, duration, and packet interval, then click **Start selected attack**. **Stop attack** ends it early.
 
 ## What to Expect
 - **Live Traffic:** You will immediately see nodes on the screen with animated lines representing the packets flying between them.
 - **Telemetry:** The packet rate, RSSI, and drop counters will update in real-time.
 - **Attack Detection:** Attack traffic is analyzed by the backend. Its topology isolation is a software model; radio-level quarantine is not implemented yet.
+- **Manual attacker control:** Node 3 stays idle until the dashboard sends a selected attack command over its USB serial port.
 
 ---
 
 ### Troubleshooting
 - **Address already in use:** If the terminal says port 8000 is in use, you likely have another terminal window already running the server. Close it and try again.
-- **Permission Denied (COM Port):** This means the Arduino IDE (or another program) is still watching the COM port. Close it!
+- **Permission Denied (COM Port):** Close Arduino Serial Monitor/Plotter and make sure the gateway and attacker ports are different.
 - **No data on the dashboard:** Make sure the Gateway (Node 1) appears in Windows Device Manager under Ports. The backend retries the configured port after a disconnect.

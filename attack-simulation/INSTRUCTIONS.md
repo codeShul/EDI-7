@@ -1,15 +1,13 @@
 # SecureMesh AI — Attack Simulation Suite Manual
 
-> The collector now labels attack rows only when their peer identity is
-> attributable. Spoofing and blackhole phases are skipped because this schema
-> cannot reliably identify their physical origin or missing packets. The
-> checked-in attack.csv predates this correction; regenerate it before use.
+> The collector labels rows from observed telemetry and explicit control
+> metadata. Review labels before using captured data for ML evaluation.
 
 This folder contains the complete attack orchestration and dataset generation toolkit for Member 2 of the SecureMesh AI project.
 
 It generates labeled CSV datasets (DoS, Replay, Spoofing, Drop_Anomaly, Rogue Node, Blackhole) from the ESP32 mesh testbed for Member 3's ML intrusion detection pipeline.
 
-Node 4, the attacker, is **autonomous**: not a mesh member, not commanded from the PC, and it starts cycling through `DoS -> Replay -> Spoofing -> Drop_Anomaly` the instant it boots (see `docs/attacker_node_requirements.md` "Autonomous Operation Model"). `dataset_generator.py --auto-cycle` is the primary way to label data against it. `attack_controller.py` and its `Rogue_Node`/`Blackhole` modes remain for the older, controller-driven workflow only — the current firmware does not read serial commands, so the controller cannot drive real hardware; it is still useful against `--simulate` for testing the `features` CSV pipeline.
+The attacker firmware boots idle and accepts one selected attack command over its own USB serial connection. In the current three-board setup, Node 1 is the gateway, Node 2 is legitimate, and Node 3 is the attacker. Connect both the gateway and attacker to separate USB data ports on the dashboard PC. The dashboard can trigger and stop an attack; it does not run an automatic cycle.
 
 ---
 
@@ -17,9 +15,9 @@ Node 4, the attacker, is **autonomous**: not a mesh member, not commanded from t
 
 | File | Description |
 |---|---|
-| `dataset_generator.py` | Listens to the gateway's unified JSON output (`docs/serial_json_schema.md`) and writes labeled CSV rows (`--format telemetry` by default, `--format features` for the 12-column schema). `--auto-cycle` labels from Node 4's fixed autonomous schedule; without it, labels come from `attack_controller.py`'s broadcast (or default to `Normal` if nothing is broadcasting). |
-| `esp32_attacker/esp32_attacker.ino` | Firmware for the attacker ESP32 (Node 4): boot-time random target selection, the autonomous attack-cycle scheduler, and all four attack payloads (see `docs/attacker_node_requirements.md`). |
-| `attack_controller.py` | CLI orchestrator for the older, PC-commanded attacker model. Sends attack mode commands over serial and broadcasts ground-truth state for `dataset_generator.py`'s `--ipc-file` mode. Not needed for the current autonomous Node 4 firmware. |
+| `dataset_generator.py` | Listens to gateway JSON output and writes labeled CSV rows. Its optional `--auto-cycle` labeling is for legacy capture workflows; the hardware attacker is dashboard-controlled. |
+| `esp32_attacker/esp32_attacker.ino` | Firmware for the manually controlled attacker board. It boots idle and accepts bounded `START` and `STOP` commands over USB serial. |
+| `attack_controller.py` | CLI orchestrator for serial-controlled capture workflows and simulator use. The current dashboard sends hardware commands directly over a second Web Serial connection. |
 | `attack_characteristics.md` | Reference guide describing expected telemetry signatures for each attack class. |
 | `scenarios/` | JSON files defining multi-phase attack schedules (`default_scenario.json`, `fast_test_scenario.json`). |
 | `mock_attacker.py` | Standalone serial emulator for testing without physical hardware. |
@@ -43,26 +41,20 @@ pip install pyserial
 
 ## 3. Quick Start: Testing Without Hardware (Simulation Mode)
 
-You can run and test the entire system on your laptop without any ESP32 boards plugged in.
+You can exercise the dataset tooling without ESP32 boards. This simulator workflow is separate from the dashboard-controlled hardware attack flow.
 
-> Node 4 (`esp32_attacker/esp32_attacker.ino`) is autonomous — it is not a mesh
-> member, is not commanded from the PC, and starts cycling `DoS -> Replay ->
-> Spoofing -> Drop_Anomaly -> DoS -> ...` (30s each) the instant it boots.
-> There is nothing to control from a second terminal for it, so labeling
-> comes from `--auto-cycle` instead of `attack_controller.py`.
-
-### Step 1: Run the Dataset Generator with the autonomous schedule
+### Step 1: Run the dataset generator
 ```bash
-python dataset_generator.py --simulate --auto-cycle --output dataset.csv
+python dataset_generator.py --simulate --output dataset.csv
 ```
-This is one command, one terminal — the built-in simulator behaves like the autonomous firmware, and `--auto-cycle` labels rows from the same fixed schedule described above (starting from the moment this command runs).
+This captures simulated telemetry. `--auto-cycle` is a legacy labeling option and does not represent attacks actually triggered from the dashboard.
 
 ### Step 2: View the Generated Dataset
-Open `dataset.csv` in Excel or VS Code. Each row is one `TELEMETRY` sample (`timestamp, reporter, target, rate, avg_rssi, drops`) plus its label (`Normal`, `DoS`, `Replay`, `Spoofing`, `Drop_Anomaly`). Add `--format features` to get the 12-column schema instead, which also captures `Rogue_Node` (via the legacy controller path, not the autonomous cycle).
+Open `dataset.csv` in Excel or VS Code and inspect the labels before using it for evaluation. Add `--format features` to capture the feature schema.
 
 ### Alternative: scripted scenarios via the controller
 
-`attack_controller.py` still works against the older, controller-driven ground-truth mode (`--ipc-file`, the default when `--auto-cycle` is not passed) — useful for testing the `features` pipeline or a `ROGUE_NODE` phase, neither of which the autonomous cycle covers:
+For simulated controller scenarios, use:
 ```bash
 # Terminal 1
 python dataset_generator.py --simulate --output dataset.csv
@@ -79,29 +71,26 @@ python attack_controller.py --mock --scenario scenarios/default_scenario.json
 2. Open the `esp32_attacker` folder (`File > Open...` -> select `attack-simulation/esp32_attacker/esp32_attacker.ino`).
 3. Select your ESP32 board (`Tools > Board > ESP32 Arduino > ESP32 Dev Module`).
 4. Connect your designated attacker ESP32 via USB and select its COM port (e.g. `COM10`).
-5. Click **Upload**.
-
-Node 4 needs no further setup after this — leave it powered off until Step 4.
+5. Click **Upload**. For today's setup compile with `ATTACKER_NODE_ID=3`.
 
 ### Step 2: Flash the Gateway Board
-Flash `firmware/mesh_node/mesh_node.ino` onto the gateway ESP32 with `NODE_ID 3` in `firmware/common/MeshConfig.h` (e.g. `COM9`). It prints one JSON line per event (`RX`, `TX`, `TELEMETRY`, `ALERT`) over USB serial. Nodes 1 and 2 run the same firmware with their own `NODE_ID`.
+Flash `firmware/mesh_node/mesh_node.ino` onto Node 1, configured as the gateway in `firmware/common/MeshConfig.h` (e.g. `COM9`). It prints JSON events over USB serial. Node 2 runs the normal-node firmware with its own configured identity.
 
-> **Important:** the gateway only hears frames addressed to it, and it is the only node whose serial port is logged. Node 4 targets a random node among 1-3 by itself; if it happens to pick a node other than 3, that phase's frames will not show up in the dataset (a real limitation of the current design, not a bug).
+> The gateway only logs frames it receives. Select Node 1 as the target when you want the attack's gateway alerts to appear in the dashboard feed.
 
-Node 4 is autonomous now, so there is no attack controller step. Capture the dataset in two passes instead — a clean baseline with Node 4 off, then an attack capture from the moment it is powered on:
+Connect Node 1 and Node 3 to separate USB data ports on the same PC. Close Arduino Serial Monitor/Plotter first. The dashboard controls the attacker; it remains idle until you select and start an attack.
 
-### Step 3: Capture a clean baseline (Node 4 still powered off)
+### Step 3: Capture a clean baseline (attacker idle)
 ```bash
 python dataset_generator.py --port COM9 --baud 115200 --output baseline.csv
 ```
-Let it run for a few minutes, then stop it (Ctrl+C). Every row is labeled `Normal` (no `--auto-cycle`, so it defaults to the plain "no attack active" reader).
+Let it run for a few minutes, then stop it (Ctrl+C). Treat the resulting rows as a baseline only after confirming no attack was active.
 
-### Step 4: Capture the attack cycle
-Start this the same moment you power on Node 4, so its logged schedule lines up with when Node 4 actually starts attacking:
+### Step 4: Capture a selected attack
+Use the dashboard's **Connect attacker USB** button to select Node 3's other COM port, then choose an attack, target, duration, and packet interval. Start and stop the attack from the dashboard. For standalone dataset capture, `dataset_generator.py` can read the gateway stream, but labels must be recorded against the actual dashboard-triggered attack window; `--auto-cycle` does not reflect this manual schedule.
 ```bash
-python dataset_generator.py --port COM9 --baud 115200 --output attack.csv --auto-cycle
+python dataset_generator.py --port COM9 --baud 115200 --output attack.csv
 ```
-It labels rows `DoS -> Replay -> Spoofing -> Drop_Anomaly -> DoS -> ...` (30s each, matching the firmware's `ATTACK_PHASE_DURATION_MS`) starting from the moment this command runs. Let it run for a few full cycles, then stop it.
 
 Merge `baseline.csv` and `attack.csv` (same columns, just concatenate the rows) for training.
 
@@ -119,7 +108,7 @@ Merge `baseline.csv` and `attack.csv` (same columns, just concatenate the rows) 
 | `rate` | Packets received from that peer in the last second |
 | `avg_rssi` | Average signal strength from that peer (dBm) |
 | `drops` | Cumulative missing sequence numbers (includes frames sent to other nodes, so it is not pure loss) |
-| `label` | Ground truth: `Normal`, `DoS`, `Replay`, `Spoofing`, `Drop_Anomaly` (with `--auto-cycle`); `Blackhole` is only produced via the legacy controller path (`--ipc-file`, not `--auto-cycle`) |
+| `label` | Dataset label. Verify it against the attack selected and its actual start/stop window before using it as ground truth. |
 
 Known limits of this format: the firmware's `TELEMETRY` only covers node IDs 1-5, so a rogue node is invisible (rogue-phase rows are skipped rather than mislabeled), and replayed frames with old sequence numbers are ignored by it, so a replay only shows as a small rate bump. Use `--format features` if you need those.
 

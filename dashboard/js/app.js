@@ -286,6 +286,110 @@
     el.className = "ctrl-msg" + (kind ? " " + kind : "");
   }
 
+  function setAttackerMessage(text, kind) {
+    var el = $("attackerMessage");
+    el.textContent = text;
+    el.className = "ctrl-msg" + (kind ? " " + kind : "");
+  }
+
+  function wireAttackerControls() {
+    var connectButton = $("btnAttackerConnect");
+    var startButton = $("btnAttackerStart");
+    var stopButton = $("btnAttackerStop");
+    var connectionBadge = $("attackerConnection");
+    var stateLabel = $("attackerState");
+
+    if (!AttackerControl.supported()) {
+      connectButton.disabled = true;
+      connectButton.title = "Web Serial requires Chrome or Edge";
+    }
+
+    AttackerControl.init({
+      onChange: function (connected) {
+        connectButton.textContent = connected ? "Disconnect attacker USB" : "Connect attacker USB";
+        connectButton.classList.toggle("primary", connected);
+        connectionBadge.textContent = connected ? "Attacker USB connected" : "Attacker USB disconnected";
+        connectionBadge.setAttribute("data-state", connected ? "good" : "warn");
+        startButton.disabled = !connected;
+        stopButton.disabled = !connected;
+        if (!connected) stateLabel.textContent = "Device state unknown; any selected duration still expires on Node 3";
+      },
+      onState: function (state) {
+        if (state.state === "RUNNING") {
+          var remaining = Math.max(0, Math.ceil(Number(state.remaining_ms || 0) / 1000));
+          stateLabel.textContent = state.mode + " → N" + state.target + " · " + remaining + "s remaining";
+          startButton.disabled = true;
+          stopButton.disabled = false;
+          setAttackerMessage(state.message || "Attack running.", "ok");
+        } else if (state.state === "IDLE" || state.state === "READY") {
+          stateLabel.textContent = state.state === "READY" ? "Idle — ready for dashboard command" : "Idle";
+          startButton.disabled = !AttackerControl.isConnected();
+          stopButton.disabled = true;
+          setAttackerMessage(state.message || "No attack is running.");
+        } else if (state.state === "ERROR") {
+          stateLabel.textContent = "Command rejected";
+          startButton.disabled = !AttackerControl.isConnected();
+          stopButton.disabled = true;
+          setAttackerMessage(state.message || "The attacker rejected the command.", "error");
+        }
+      },
+      onMessage: function (message, kind) { setAttackerMessage(message, kind); }
+    });
+
+    connectButton.addEventListener("click", function () {
+      if (AttackerControl.isConnected()) AttackerControl.disconnect();
+      else AttackerControl.connect();
+    });
+
+    $("attackerMode").addEventListener("change", function () {
+      $("attackerSpoofId").disabled = this.value !== "SPOOFING";
+    });
+    $("attackerSpoofId").disabled = $("attackerMode").value !== "SPOOFING";
+
+    startButton.addEventListener("click", async function () {
+      var durationSeconds = Number($("attackerDuration").value);
+      var intervalMs = Number($("attackerInterval").value);
+      var target = Number($("attackerTarget").value);
+      var spoofedId = Number($("attackerSpoofId").value);
+      if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 300) {
+        setAttackerMessage("Duration must be between 1 and 300 seconds.", "error");
+        return;
+      }
+      if (!Number.isInteger(intervalMs) || intervalMs < 1 || intervalMs > 5000) {
+        setAttackerMessage("Packet interval must be between 1 and 5000 ms.", "error");
+        return;
+      }
+      try {
+        startButton.disabled = true;
+        stopButton.disabled = false;
+        setAttackerMessage("Sending attack command to Node 3…");
+        await AttackerControl.start({
+          mode: $("attackerMode").value,
+          target: target,
+          durationMs: durationSeconds * 1000,
+          intervalMs: intervalMs,
+          spoofedId: spoofedId
+        });
+        setAttackerMessage("Command sent; waiting for Node 3 status…", "ok");
+      } catch (err) {
+        startButton.disabled = !AttackerControl.isConnected();
+        stopButton.disabled = true;
+        setAttackerMessage(err.message, "error");
+      }
+    });
+
+    stopButton.addEventListener("click", async function () {
+      try {
+        stopButton.disabled = true;
+        setAttackerMessage("Stopping Node 3 attack…");
+        await AttackerControl.stop();
+      } catch (err) {
+        stopButton.disabled = !AttackerControl.isConnected();
+        setAttackerMessage(err.message, "error");
+      }
+    });
+  }
+
   async function runAction(request, describe) {
     setMessage("Working…");
     try {
@@ -345,6 +449,7 @@
     serialButton.addEventListener("click", function () {
       if (SerialBridge.isConnected()) SerialBridge.disconnect(); else SerialBridge.connect();
     });
+    wireAttackerControls();
   }
 
   /* ---------------- start ---------------- */

@@ -1,84 +1,211 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
+#include <stdlib.h>
+#include <string.h>
 #include "../../firmware/common/MeshConfig.h"
-// Role can be overridden for the original profile at compile time.
-// Select 3 for today's two-normal-node test, or 5 for the original project.
+
+// Today's attacker is Node 3. The original project can override this at build time.
 #ifndef ATTACKER_NODE_ID
 #define ATTACKER_NODE_ID TODAY_ATTACKER_ID
 #endif
 #define NODE_ID ATTACKER_NODE_ID
 
-enum AttackMode {
-    MODE_DOS,
-    MODE_REPLAY,
-    MODE_SPOOFING,
-    MODE_ROGUE_NODE,
-    MODE_COUNT // used for cycling
-};
+enum AttackMode { MODE_IDLE, MODE_DOS, MODE_REPLAY, MODE_SPOOFING, MODE_ROGUE_NODE };
 
-AttackMode currentMode = MODE_DOS;
-unsigned long modeStartTimeMs = 0;
-const unsigned long ATTACK_PHASE_DURATION_MS = 30000; // 30 seconds per attack
-unsigned long lastHeartbeatMs = 0;
-const unsigned long HEARTBEAT_INTERVAL_MS = 1000;
+static const uint32_t MIN_ATTACK_DURATION_MS = 1000;
+static const uint32_t MAX_ATTACK_DURATION_MS = 300000;
+static const uint32_t MIN_PACKET_INTERVAL_MS = 1;
+static const uint32_t MAX_PACKET_INTERVAL_MS = 5000;
+static const size_t COMMAND_BUFFER_SIZE = 128;
 
-uint32_t current_seq_num = 1;
-int attackTarget = 1; // Picked randomly on boot
+AttackMode currentMode = MODE_IDLE;
+uint8_t attackTarget = GATEWAY_ID;
+uint8_t spoofedSenderId = 2;
+uint32_t packetIntervalMs = 10;
+uint32_t attackEndsAtMs = 0;
+uint32_t nextPacketAtMs = 0;
+uint32_t currentSeqNum = 1;
+uint32_t replaySeqNum = 1;
+uint32_t lastStateReportMs = 0;
+char commandBuffer[COMMAND_BUFFER_SIZE];
+size_t commandLength = 0;
+bool commandOverflow = false;
 
-void sendAttackPacket(uint8_t sender_id, uint8_t target_id, uint32_t seq_num) {
-    network_packet pkt = {};
-    pkt.sender_id = sender_id;
-    pkt.target_id = target_id;
-    pkt.seq_num = seq_num;
-    pkt.packet_type = 0;
-    pkt.ttl = 4;
-    for (int i = 0; i < 16; i++) {
-        pkt.dummy_payload[i] = (uint8_t)((seq_num + i) & 0xFF);
-    }
-    pkt.checksum = compute_packet_checksum(pkt);
-    esp_now_send(mesh_macs[target_id], (uint8_t *) &pkt, sizeof(pkt));
-}
-
-// ---------------------------------------------------------
-// Attack Implementations
-// ---------------------------------------------------------
-void runDosMode() {
-    sendAttackPacket(NODE_ID, attackTarget, current_seq_num++);
-    // No delay! This will flood the target as fast as the loop runs.
-}
-
-void runReplayMode() {
-    // Intentional replay: freeze the sequence number to trigger REPLAY detection
-    sendAttackPacket(NODE_ID, attackTarget, current_seq_num); // Do NOT increment!
-    delay(50); // Burst it out fast enough to trip the 2-second window
-}
-
-void runSpoofingMode() {
-    // SPOOFING: Pretend to be someone else!
-    // If target is 1, pretend to be 2. If target is 2, pretend to be 1.
-    uint8_t spoofed_sender = (attackTarget == 1) ? 2 : 1;
-    sendAttackPacket(spoofed_sender, attackTarget, current_seq_num++);
-    delay(100); // Normal rate
-}
-
-void runRogueNodeMode() {
-    // ROGUE / DROPS: Skip sequence numbers wildly to trigger the "drops" telemetry on the target
-    uint32_t seq = current_seq_num;
-    current_seq_num += 10; // Skip 9 packets every time!
-    sendAttackPacket(NODE_ID, attackTarget, seq);
-    delay(100); // Normal rate
-}
-
-// Use `int` parameter so Arduino IDE's auto-prototype generator does not
-// hoist `AttackMode` above the enum declaration.
-const char* modeToString(int mode) {
+const char *modeName(AttackMode mode) {
     switch (mode) {
         case MODE_DOS: return "DOS";
         case MODE_REPLAY: return "REPLAY";
         case MODE_SPOOFING: return "SPOOFING";
         case MODE_ROGUE_NODE: return "ROGUE_NODE";
-        default: return "NONE";
+        default: return "IDLE";
+    }
+}
+
+void reportState(const char *state, const char *message = "") {
+    lastStateReportMs = millis();
+    uint32_t remaining = currentMode == MODE_IDLE ? 0 : (uint32_t)(attackEndsAtMs - millis());
+    Serial.printf(
+        "{\"type\":\"ATTACKER_STATE\",\"state\":\"%s\",\"mode\":\"%s\",\"target\":%u,\"remaining_ms\":%lu,\"message\":\"%s\"}\n",
+        state, modeName(currentMode), attackTarget, (unsigned long)remaining, message);
+}
+
+bool validTrustedTarget(uint8_t targetId) {
+    return targetId >= 1 && targetId <= MAX_NODE_ID && targetId != NODE_ID &&
+           mesh_macs[targetId][0] != 0x00 && mesh_macs[targetId][0] != 0xFF;
+}
+
+bool parseUnsigned(const char *value, uint32_t &out) {
+    if (value == nullptr || *value == '\0' || *value == '-') return false;
+    char *end = nullptr;
+    unsigned long parsed = strtoul(value, &end, 10);
+    if (end == value || *end != '\0' || parsed > UINT32_MAX) return false;
+    out = (uint32_t)parsed;
+    return true;
+}
+
+void stopAttack(const char *message = "Stopped by dashboard") {
+    currentMode = MODE_IDLE;
+    attackEndsAtMs = 0;
+    nextPacketAtMs = 0;
+    reportState("IDLE", message);
+}
+
+AttackMode parseMode(const char *name) {
+    if (name == nullptr) return MODE_IDLE;
+    if (strcmp(name, "DOS") == 0) return MODE_DOS;
+    if (strcmp(name, "REPLAY") == 0) return MODE_REPLAY;
+    if (strcmp(name, "SPOOFING") == 0) return MODE_SPOOFING;
+    if (strcmp(name, "ROGUE_NODE") == 0) return MODE_ROGUE_NODE;
+    return MODE_IDLE;
+}
+
+void rejectCommand(const char *reason) {
+    Serial.printf("{\"type\":\"ATTACKER_STATE\",\"state\":\"ERROR\",\"mode\":\"%s\",\"message\":\"%s\"}\n",
+                  modeName(currentMode), reason);
+}
+
+void processCommand(char *line) {
+    char *save = nullptr;
+    char *command = strtok_r(line, "|", &save);
+    if (command == nullptr) return;
+
+    if (strcmp(command, "STOP") == 0) {
+        stopAttack();
+        return;
+    }
+    if (strcmp(command, "STATUS") == 0) {
+        reportState(currentMode == MODE_IDLE ? "IDLE" : "RUNNING");
+        return;
+    }
+    if (strcmp(command, "START") != 0) {
+        rejectCommand("Unknown command");
+        return;
+    }
+
+    char *modeText = strtok_r(nullptr, "|", &save);
+    char *targetText = strtok_r(nullptr, "|", &save);
+    char *durationText = strtok_r(nullptr, "|", &save);
+    char *intervalText = strtok_r(nullptr, "|", &save);
+    char *spoofText = strtok_r(nullptr, "|", &save);
+    uint32_t targetValue, durationValue, intervalValue, spoofValue;
+    AttackMode requestedMode = parseMode(modeText);
+
+    if (requestedMode == MODE_IDLE || !parseUnsigned(targetText, targetValue) ||
+        !parseUnsigned(durationText, durationValue) || !parseUnsigned(intervalText, intervalValue) ||
+        !parseUnsigned(spoofText, spoofValue)) {
+        rejectCommand("Malformed attack command");
+        return;
+    }
+    if (targetValue > UINT8_MAX || !validTrustedTarget((uint8_t)targetValue)) {
+        rejectCommand("Target is not a configured peer");
+        return;
+    }
+    if (durationValue < MIN_ATTACK_DURATION_MS || durationValue > MAX_ATTACK_DURATION_MS) {
+        rejectCommand("Duration must be 1000..300000 ms");
+        return;
+    }
+    if (intervalValue < MIN_PACKET_INTERVAL_MS || intervalValue > MAX_PACKET_INTERVAL_MS) {
+        rejectCommand("Packet interval must be 1..5000 ms");
+        return;
+    }
+    if (spoofValue < 1 || spoofValue > MAX_NODE_ID || spoofValue == NODE_ID ||
+        mesh_macs[spoofValue][0] == 0x00 || mesh_macs[spoofValue][0] == 0xFF) {
+        rejectCommand("Spoof identity must be a configured trusted node");
+        return;
+    }
+
+    attackTarget = (uint8_t)targetValue;
+    spoofedSenderId = (uint8_t)spoofValue;
+    packetIntervalMs = intervalValue;
+    currentMode = requestedMode;
+    uint32_t now = millis();
+    attackEndsAtMs = now + durationValue;
+    nextPacketAtMs = now;
+    replaySeqNum = currentSeqNum++;
+    reportState("RUNNING", "Attack started by dashboard");
+}
+
+void readSerialCommands() {
+    while (Serial.available() > 0) {
+        char ch = (char)Serial.read();
+        if (ch == '\r') continue;
+        if (ch == '\n') {
+            if (commandOverflow) {
+                rejectCommand("Command too long");
+            } else if (commandLength > 0) {
+                commandBuffer[commandLength] = '\0';
+                processCommand(commandBuffer);
+            }
+            commandLength = 0;
+            commandOverflow = false;
+            continue;
+        }
+        if (commandLength + 1 < COMMAND_BUFFER_SIZE) {
+            commandBuffer[commandLength++] = ch;
+        } else {
+            commandOverflow = true;
+        }
+    }
+}
+
+void sendAttackPacket(uint8_t senderId, uint8_t targetId, uint32_t seqNum) {
+    network_packet pkt = {};
+    pkt.sender_id = senderId;
+    pkt.target_id = targetId;
+    pkt.seq_num = seqNum;
+    pkt.packet_type = 0;
+    pkt.ttl = INITIAL_TTL;
+    for (int i = 0; i < 16; ++i) pkt.dummy_payload[i] = (uint8_t)((seqNum + i) & 0xFF);
+    pkt.checksum = compute_packet_checksum(pkt);
+    esp_now_send(mesh_macs[targetId], (uint8_t *)&pkt, sizeof(pkt));
+}
+
+void runSelectedAttack(uint32_t now) {
+    if (currentMode == MODE_IDLE) return;
+    if ((int32_t)(now - attackEndsAtMs) >= 0) {
+        stopAttack("Selected duration completed");
+        return;
+    }
+    if ((int32_t)(now - nextPacketAtMs) < 0) return;
+    nextPacketAtMs = now + packetIntervalMs;
+
+    switch (currentMode) {
+        case MODE_DOS:
+            sendAttackPacket(NODE_ID, attackTarget, currentSeqNum++);
+            break;
+        case MODE_REPLAY:
+            sendAttackPacket(NODE_ID, attackTarget, replaySeqNum);
+            break;
+        case MODE_SPOOFING:
+            sendAttackPacket(spoofedSenderId, attackTarget, currentSeqNum++);
+            break;
+        case MODE_ROGUE_NODE:
+            // Node 3 is intentionally absent from MeshConfig's trusted MAC table.
+            sendAttackPacket(NODE_ID, attackTarget, currentSeqNum++);
+            break;
+        default:
+            break;
     }
 }
 
@@ -87,63 +214,26 @@ void setup() {
     WiFi.mode(WIFI_STA);
 
     if (esp_now_init() != ESP_OK) {
-        Serial.println("ESP-NOW Init Failed");
+        Serial.println("{\"type\":\"ATTACKER_STATE\",\"state\":\"ERROR\",\"message\":\"ESP-NOW init failed\"}");
         return;
     }
 
-    // Register configured radios, skipping unset MAC entries and this attacker.
-    for (int i = 1; i <= MAX_NODE_ID; i++) {
+    for (int i = 1; i <= MAX_NODE_ID; ++i) {
         if (i == NODE_ID || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue;
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);
-        peerInfo.channel = 0;  
+        peerInfo.channel = 0;
         peerInfo.encrypt = false;
         esp_now_add_peer(&peerInfo);
     }
 
-    attackTarget = GATEWAY_ID;
-    
-    modeStartTimeMs = millis();
-    Serial.println("{\"type\":\"INIT\",\"status\":\"Attacker Autonomous Mode Ready\"}");
+    currentMode = MODE_IDLE;
+    Serial.println("{\"type\":\"ATTACKER_STATE\",\"state\":\"READY\",\"mode\":\"IDLE\",\"message\":\"Waiting for dashboard command\"}");
 }
 
 void loop() {
-    unsigned long now = millis();
-
-    // Check if it's time to cycle to the next attack mode
-    if (now - modeStartTimeMs >= ATTACK_PHASE_DURATION_MS) {
-        modeStartTimeMs = now;
-        currentMode = (AttackMode)((currentMode + 1) % MODE_COUNT);
-    }
-
-    // Execute the current attack payload
-    switch (currentMode) {
-        case MODE_DOS:
-            runDosMode();
-            break;
-        case MODE_REPLAY:
-            runReplayMode();
-            break;
-        case MODE_SPOOFING:
-            runSpoofingMode();
-            break;
-        case MODE_ROGUE_NODE:
-            runRogueNodeMode();
-            break;
-        default:
-            break;
-    }
-
-    // Optional Heartbeat to Serial Monitor
-    if (now - lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
-        lastHeartbeatMs = now;
-        long remainingMs = (long)ATTACK_PHASE_DURATION_MS - (now - modeStartTimeMs);
-        Serial.print("{\"type\":\"STATE_REPORT\",\"state\":\"ATTACKING\",\"mode\":\"");
-        Serial.print(modeToString(currentMode));
-        Serial.print("\",\"target\":");
-        Serial.print(attackTarget);
-        Serial.print(",\"time_remaining_s\":");
-        Serial.print(remainingMs / 1000.0, 1);
-        Serial.println("}");
-    }
+    readSerialCommands();
+    uint32_t now = millis();
+    runSelectedAttack(now);
+    if (currentMode != MODE_IDLE && now - lastStateReportMs >= 1000) reportState("RUNNING");
 }

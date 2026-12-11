@@ -41,6 +41,22 @@ uint32_t last_sent_seq = 0;
 uint8_t last_sent_ttl = 0;
 unsigned long last_l2_alert_ms = 0;
 
+// Track unregistered transmitters long enough to distinguish a flood or replay
+// from an ordinary rogue-node frame. One attacker board is expected in the demo.
+struct UnregisteredWindow {
+    bool used;
+    uint8_t mac[6];
+    uint32_t started_ms;
+    uint16_t packets;
+    uint32_t last_seq;
+    uint8_t duplicates;
+    bool has_seq;
+    bool classified;
+};
+static const uint8_t UNREGISTERED_WINDOW_COUNT = 4;
+static const uint16_t UNREGISTERED_DOS_PACKET_LIMIT = 30;
+UnregisteredWindow unregistered_windows[UNREGISTERED_WINDOW_COUNT] = {};
+
 bool is_known_mac_for_id(uint8_t id, const uint8_t *mac) {
     if (mac == nullptr || id < 1 || id > MAX_NODE_ID) return false;
     if (mesh_macs[id][0] == 0xFF || mesh_macs[id][0] == 0x00) return false;
@@ -60,6 +76,66 @@ void print_json(const char* type, int src, int dst, uint32_t seq, const char* pk
                   "\"ttl\":%d,\"rssi\":%d,\"receiver\":%d,\"hop\":%d,\"action\":\"%s\","
                   "\"delivery\":\"%s\",\"rate\":%d,\"avg_rssi\":%d,\"drops\":%d,\"threat\":\"%s\"}\n",
                   type, src, dst, seq, pkt_type, ttl, rssi, receiver, hop, action, delivery, rate, avg_rssi, drops, threat);
+}
+
+UnregisteredWindow *window_for_unregistered_mac(const uint8_t *mac, uint32_t now_ms) {
+    if (mac == nullptr) return nullptr;
+    UnregisteredWindow *available = nullptr;
+    for (uint8_t i = 0; i < UNREGISTERED_WINDOW_COUNT; ++i) {
+        if (unregistered_windows[i].used && memcmp(unregistered_windows[i].mac, mac, 6) == 0) {
+            return &unregistered_windows[i];
+        }
+        if (!unregistered_windows[i].used && available == nullptr) available = &unregistered_windows[i];
+    }
+    if (available == nullptr) available = &unregistered_windows[now_ms % UNREGISTERED_WINDOW_COUNT];
+    memset(available, 0, sizeof(*available));
+    available->used = true;
+    memcpy(available->mac, mac, 6);
+    available->started_ms = now_ms;
+    return available;
+}
+
+void emit_unregistered_alert(uint8_t sender_id, uint32_t seq, int rssi, const char *threat) {
+    unsigned long now_ms = millis();
+    if (now_ms - last_l2_alert_ms < 250) return;
+    last_l2_alert_ms = now_ms;
+    print_json("ALERT", sender_id, node_id, seq, "DATA", INITIAL_TTL, rssi,
+               node_id, 0, "DETECTED", "", 0, rssi, 0, threat);
+}
+
+void evaluate_unregistered_frame(const network_packet& pkt, int rssi, const uint8_t *src_mac) {
+    uint32_t now_ms = millis();
+    UnregisteredWindow *window = window_for_unregistered_mac(src_mac, now_ms);
+    if (window == nullptr) {
+        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "ROGUE_NODE");
+        return;
+    }
+
+    if (now_ms - window->started_ms >= 1000) {
+        if (window->packets > 0 && !window->classified) {
+            emit_unregistered_alert(pkt.sender_id, window->last_seq, rssi, "ROGUE_NODE");
+        }
+        window->started_ms = now_ms;
+        window->packets = 0;
+        window->duplicates = 0;
+        window->has_seq = false;
+        window->classified = false;
+    }
+
+    ++window->packets;
+    if (window->has_seq && pkt.seq_num <= window->last_seq) {
+        if (window->duplicates < UINT8_MAX) ++window->duplicates;
+    }
+    if (!window->has_seq || pkt.seq_num > window->last_seq) window->last_seq = pkt.seq_num;
+    window->has_seq = true;
+
+    if (window->duplicates >= 3) {
+        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "REPLAY");
+        window->classified = true;
+    } else if (window->packets >= UNREGISTERED_DOS_PACKET_LIMIT) {
+        emit_unregistered_alert(pkt.sender_id, pkt.seq_num, rssi, "DOS");
+        window->classified = true;
+    }
 }
 
 // ---------------------------------------------------------
@@ -117,19 +193,11 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
         return;
     }
 
-    // Reject unregistered sender IDs as ROGUE_NODE (rate-limited alert)
+    // Reject unregistered IDs, but measure their short-window traffic first so
+    // the demo can distinguish a flood/replay from a low-rate rogue frame.
+    if (pkt.target_id < 1 || pkt.target_id > MAX_NODE_ID) return;
     if (!is_registered_id(pkt.sender_id)) {
-        unsigned long now_ms = millis();
-        if (now_ms - last_l2_alert_ms >= 1000) {
-            last_l2_alert_ms = now_ms;
-            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "DATA",
-                       pkt.ttl, rssi, node_id, 0, "DETECTED", "", 0, rssi, 0, "ROGUE_NODE");
-        }
-        return;
-    }
-
-    // Bounds check relay destination before indexing mesh_macs[]
-    if (pkt.target_id < 1 || pkt.target_id > MAX_NODE_ID) {
+        evaluate_unregistered_frame(pkt, rssi, src_mac);
         return;
     }
 

@@ -53,6 +53,48 @@
     <p id="ctrlMsg" class="ctrl-msg" role="status"></p>
   </section>
 
+  <section class="panel" aria-label="Hardware attacker controls">
+    <h2>Hardware attacker control <span class="hint">Node 3 stays idle until you start an attack</span></h2>
+    <p class="hint">Connect Node 3 to a second USB data port on this PC. Keep the gateway connected on COM9; choose Node 3's other serial port below.</p>
+    <div class="attacker-connect-row">
+      <button id="btnAttackerConnect" type="button">Connect attacker USB</button>
+      <span id="attackerConnection" class="badge" data-state="warn">Attacker USB disconnected</span>
+      <span id="attackerState" class="attacker-state" role="status">Idle state unknown</span>
+    </div>
+    <div class="attacker-controls">
+      <label for="attackerMode">Attack</label>
+      <select id="attackerMode">
+        <option value="DOS">DoS flood</option>
+        <option value="REPLAY">Replay frames</option>
+        <option value="SPOOFING">Spoof node identity</option>
+        <option value="ROGUE_NODE">Unregistered node</option>
+      </select>
+
+      <label for="attackerTarget">Target node</label>
+      <select id="attackerTarget">
+        <option value="1">N1 — gateway</option>
+        <option value="2">N2 — legitimate node</option>
+      </select>
+
+      <label for="attackerDuration">Duration (seconds)</label>
+      <input id="attackerDuration" type="number" min="1" max="300" step="1" value="10">
+
+      <label for="attackerInterval">Packet interval (ms)</label>
+      <input id="attackerInterval" type="number" min="1" max="5000" step="1" value="10">
+
+      <label for="attackerSpoofId">Spoofed identity</label>
+      <select id="attackerSpoofId">
+        <option value="2" selected>N2</option>
+        <option value="1">N1</option>
+      </select>
+    </div>
+    <div class="toolbar">
+      <button id="btnAttackerStart" class="attack" type="button" disabled>Start selected attack</button>
+      <button id="btnAttackerStop" type="button" disabled>Stop attack</button>
+      <span id="attackerMessage" class="ctrl-msg" role="status"></span>
+    </div>
+  </section>
+
   <div class="grid-top">
     <section class="panel">
       <h2>Mesh topology <span class="hint">click a node to focus its links</span></h2>
@@ -141,6 +183,7 @@
 <script src="js/packet_inspector.js"></script>
 <script src="js/logs.js"></script>
 <script src="js/serial.js"></script>
+<script src="js/attacker_control.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
