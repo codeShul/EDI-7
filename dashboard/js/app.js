@@ -20,6 +20,11 @@
 
   async function api(path, options) {
     var res = await fetch(path, options);
+    if (res.status === 401 && $("loginPanel").hidden) {
+      // A gateway restart can rotate the session token while this tab is open.
+      window.location.reload();
+      throw new Error("Gateway sign-in required");
+    }
     var body = null;
     try { body = await res.json(); } catch (e) { /* empty body */ }
     if (!res.ok) throw new Error((body && body.detail) || res.statusText);
@@ -53,6 +58,8 @@
     var isolated = state.topology ? state.topology.isolated : [];
     if (s.network_status === "HEALTHY") {
       setStat($("statNetwork"), "good", "HEALTHY");
+    } else if (s.network_status === "WAITING_FOR_GATEWAY") {
+      setStat($("statNetwork"), "warn", s.serial_connected ? "Waiting for telemetry" : "Waiting for USB");
     } else {
       setStat($("statNetwork"), "bad", "UNDER ATTACK" +
         (isolated.length ? " — " + isolated.map(function (n) { return "N" + n; }).join(", ") + " isolated" : ""));
@@ -67,7 +74,8 @@
     var mode = $("modeBadge");
     var labels = { SIMULATED: "Mode: simulated traffic", EXTERNAL: "Mode: external gateway", SERIAL: "Mode: gateway serial" };
     mode.textContent = labels[s.mode] || "Mode: " + s.mode;
-    mode.setAttribute("data-state", s.mode === "SIMULATED" ? "warn" : "good");
+    if (s.serial_port) mode.textContent += " (" + s.serial_port + ")";
+    mode.setAttribute("data-state", s.mode === "SIMULATED" || s.serial_connected === false ? "warn" : "good");
 
     document.querySelectorAll(".attack").forEach(function (btn) {
       btn.disabled = !s.attack_simulation;
@@ -80,7 +88,7 @@
     var wrapper = document.createElement("span");
     wrapper.className = "status-cell";
     var dot = document.createElement("span");
-    dot.className = "dot " + (status === "ISOLATED" ? "bad" : status === "SUSPICIOUS" ? "warn" : "good");
+    dot.className = "dot " + (status === "ISOLATED" ? "bad" : status === "HEALTHY" ? "good" : "warn");
     wrapper.appendChild(dot);
     wrapper.appendChild(document.createTextNode(status === "HEALTHY" ? "OK" : status));
     return wrapper;

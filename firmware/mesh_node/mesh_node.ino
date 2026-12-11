@@ -1,18 +1,43 @@
 #include <WiFi.h>
+#include <Preferences.h>
 #include <esp_now.h>
 #include <math.h>
 #include "../common/MeshConfig.h"
 #include "../common/TelemetryEngine.h"
 #include "../common/TinyMLModel.h"
 
-uint32_t current_seq_num = 1;
+uint8_t node_id = 0;
+bool radio_ready = false;
+unsigned long last_heartbeat_time = 0;
+SemaphoreHandle_t tx_available;
+portMUX_TYPE telemetry_lock = portMUX_INITIALIZER_UNLOCKED;
+
+// Reserve sequence numbers in flash in blocks so a reboot cannot reuse a frame.
+Preferences sequence_store;
+uint32_t next_seq = 0;
+uint32_t reserved_end = 0;
+
+bool assign_sequence(network_packet& pkt) {
+    if (next_seq == reserved_end) {
+        const uint32_t block_size = 4096;
+        if (reserved_end > UINT32_MAX - block_size ||
+            sequence_store.putUInt("end", reserved_end + block_size) != sizeof(uint32_t)) {
+            Serial.println("Could not reserve mesh sequence numbers");
+            return false;
+        }
+        reserved_end += block_size;
+    }
+    pkt.seq_num = next_seq++;
+    return true;
+}
 unsigned long last_telemetry_time = 0;
 
 // Store last sent packet info so OnDataSent can print the unified JSON
-volatile uint8_t last_sent_hop = 0;
-volatile uint8_t last_sent_dst = 0;
-volatile uint32_t last_sent_seq = 0;
-volatile uint8_t last_sent_ttl = 0;
+const char* last_sent_type = "DATA";
+uint8_t last_sent_hop = 0;
+uint8_t last_sent_dst = 0;
+uint32_t last_sent_seq = 0;
+uint8_t last_sent_ttl = 0;
 unsigned long last_l2_alert_ms = 0;
 
 bool is_known_mac_for_id(uint8_t id, const uint8_t *mac) {
@@ -27,10 +52,10 @@ bool is_registered_id(uint8_t id) {
 }
 
 // The ONE universal JSON print function
-void print_json(const char* type, int src, int dst, int seq, const char* pkt_type, 
-                int ttl, int rssi, int receiver, int hop, const char* action, 
+void print_json(const char* type, int src, int dst, uint32_t seq, const char* pkt_type,
+                int ttl, int rssi, int receiver, int hop, const char* action,
                 const char* delivery, int rate, int avg_rssi, int drops, const char* threat) {
-    Serial.printf("{\"type\":\"%s\",\"src\":%d,\"dst\":%d,\"seq\":%d,\"pkt_type\":\"%s\","
+    Serial.printf("{\"type\":\"%s\",\"src\":%d,\"dst\":%d,\"seq\":%u,\"pkt_type\":\"%s\","
                   "\"ttl\":%d,\"rssi\":%d,\"receiver\":%d,\"hop\":%d,\"action\":\"%s\","
                   "\"delivery\":\"%s\",\"rate\":%d,\"avg_rssi\":%d,\"drops\":%d,\"threat\":\"%s\"}\n",
                   type, src, dst, seq, pkt_type, ttl, rssi, receiver, hop, action, delivery, rate, avg_rssi, drops, threat);
@@ -39,14 +64,30 @@ void print_json(const char* type, int src, int dst, int seq, const char* pkt_typ
 // ---------------------------------------------------------
 // CALLBACK: When data is sent
 // ---------------------------------------------------------
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
 void OnDataSent(const wifi_tx_info_t *mac_addr, esp_now_send_status_t status) {
 #else
 void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
 #endif
     const char* result = (status == ESP_NOW_SEND_SUCCESS) ? "SUCCESS" : "FAIL";
-    print_json("TX", NODE_ID, last_sent_dst, last_sent_seq, "DATA", 
-               last_sent_ttl, 0, NODE_ID, last_sent_hop, "SENT", result, 0, 0, 0, "");
+    print_json("TX", node_id, last_sent_dst, last_sent_seq, last_sent_type,
+               last_sent_ttl, 0, node_id, last_sent_hop, "SENT", result, 0, 0, 0, "");
+    xSemaphoreGive(tx_available);
+}
+
+void send_packet(const network_packet& pkt, uint8_t hop) {
+    const char* type = pkt.packet_type == 1 ? "HEARTBEAT" : (pkt.packet_type == 2 ? "ROUTE_SYNC" : "DATA");
+    if (xSemaphoreTake(tx_available, 0) == pdTRUE) {
+        last_sent_hop = hop;
+        last_sent_dst = pkt.target_id;
+        last_sent_seq = pkt.seq_num;
+        last_sent_ttl = pkt.ttl;
+        last_sent_type = type;
+        if (esp_now_send(mesh_macs[hop], (const uint8_t*)&pkt, sizeof(pkt)) == ESP_OK) return;
+        xSemaphoreGive(tx_available);
+    }
+    print_json("TX", node_id, pkt.target_id, pkt.seq_num, type, pkt.ttl, 0,
+               node_id, hop, "SEND_ERROR", "FAIL", 0, 0, 0, "");
 }
 
 // ---------------------------------------------------------
@@ -80,8 +121,8 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
         unsigned long now_ms = millis();
         if (now_ms - last_l2_alert_ms >= 1000) {
             last_l2_alert_ms = now_ms;
-            print_json("ALERT", pkt.sender_id, NODE_ID, pkt.seq_num, "DATA",
-                       pkt.ttl, rssi, NODE_ID, 0, "DETECTED", "", 0, rssi, 0, "ROGUE_NODE");
+            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "DATA",
+                       pkt.ttl, rssi, node_id, 0, "DETECTED", "", 0, rssi, 0, "ROGUE_NODE");
         }
         return;
     }
@@ -98,28 +139,27 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
         unsigned long now_ms = millis();
         if (now_ms - last_l2_alert_ms >= 1000) {
             last_l2_alert_ms = now_ms;
-            print_json("ALERT", pkt.sender_id, NODE_ID, pkt.seq_num, "DATA",
-                       pkt.ttl, rssi, NODE_ID, 0, "DETECTED", "", 0, rssi, 0, "SPOOFING");
+            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "DATA",
+                       pkt.ttl, rssi, node_id, 0, "DETECTED", "", 0, rssi, 0, "SPOOFING");
         }
     }
 
+    if (mac_mismatch) return;
+    portENTER_CRITICAL(&telemetry_lock);
     update_telemetry(pkt.sender_id, pkt.seq_num, rssi);
+    portEXIT_CRITICAL(&telemetry_lock);
 
-    bool is_final = (pkt.target_id == NODE_ID);
-    const char* action = mac_mismatch ? "SPOOF_FLAGGED" : (is_final ? "CONSUMED" : (pkt.ttl > 0 ? "RELAYING" : "TTL_EXPIRED"));
+    bool is_final = (pkt.target_id == node_id);
+    const char* action = is_final ? "CONSUMED" : (pkt.ttl > 0 ? "RELAYING" : "TTL_EXPIRED");
     const char* pkt_type = (pkt.packet_type == 0) ? "DATA" : (pkt.packet_type == 1) ? "HEARTBEAT" : "ROUTE_SYNC";
 
-    print_json("RX", pkt.sender_id, pkt.target_id, pkt.seq_num, pkt_type, 
-               pkt.ttl, rssi, NODE_ID, 0, action, "", 0, 0, 0, mac_mismatch ? "SPOOFING" : "");
+    print_json("RX", pkt.sender_id, pkt.target_id, pkt.seq_num, pkt_type,
+               pkt.ttl, rssi, node_id, 0, action, "", 0, 0, 0, "");
 
-    if (!is_final && pkt.ttl > 0 && !mac_mismatch) {
+    if (!is_final && pkt.ttl > 0) {
         pkt.ttl--;
-        last_sent_hop = pkt.target_id;
-        last_sent_dst = pkt.target_id;
-        last_sent_seq = pkt.seq_num;
-        last_sent_ttl = pkt.ttl;
-        esp_now_send(mesh_macs[pkt.target_id], (uint8_t *) &pkt, sizeof(pkt));
-    } 
+        send_packet(pkt, pkt.target_id);
+    }
 }
 
 // ---------------------------------------------------------
@@ -130,107 +170,138 @@ void setup() {
     WiFi.mode(WIFI_STA);
     init_telemetry();
 
-    if (esp_now_init() != ESP_OK) return;
-
-    #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-        esp_now_register_send_cb(OnDataSent);
-    #else
-        esp_now_register_send_cb(OnDataSent);
-    #endif
-    
-    esp_now_register_recv_cb(OnDataRecv);
-
+    uint8_t mac[6];
+    WiFi.macAddress(mac);
+    for (int id = 1; id <= MAX_NODE_ID; ++id) {
+        if (is_known_mac_for_id(id, mac)) node_id = id;
+    }
+    if (node_id == 0) {
+        Serial.printf("Unregistered station MAC %s. Check MeshConfig.h.\n", WiFi.macAddress().c_str());
+        return;
+    }
+    tx_available = xSemaphoreCreateBinary();
+    if (!tx_available || esp_now_init() != ESP_OK ||
+        esp_now_register_send_cb(OnDataSent) != ESP_OK ||
+        esp_now_register_recv_cb(OnDataRecv) != ESP_OK) {
+        Serial.println("ESP-NOW initialization failed");
+        return;
+    }
+    xSemaphoreGive(tx_available);
     #if ENABLE_ESPNOW_ENCRYPTION
         esp_now_set_pmk(ESPNOW_PMK);
     #endif
 
     for (int i = 1; i <= MAX_NODE_ID; i++) {
-        if (i == NODE_ID || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue; 
+        if (i == node_id || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue;
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);
-        peerInfo.channel = 0;  
+        peerInfo.channel = 0;
         #if ENABLE_ESPNOW_ENCRYPTION
             peerInfo.encrypt = true;
             memcpy(peerInfo.lmk, ESPNOW_LMK, 16);
         #else
             peerInfo.encrypt = false;
         #endif
-        esp_now_add_peer(&peerInfo);
+        if (esp_now_add_peer(&peerInfo) != ESP_OK) {
+            Serial.printf("Failed to register peer %d\n", i);
+            return;
+        }
     }
+    if (!sequence_store.begin("mesh-seq", false)) {
+        Serial.println("Could not open mesh sequence storage");
+        return;
+    }
+    next_seq = reserved_end = sequence_store.getUInt("end", 1);
+    radio_ready = true;
+    Serial.printf("Mesh node %u ready, gateway %u\n", node_id, GATEWAY_ID);
 }
 
 // ---------------------------------------------------------
 // MAIN LOOP
 // ---------------------------------------------------------
 void loop() {
+    if (!radio_ready) { delay(1000); return; }
     unsigned long current_time = millis();
-    
+
     if (current_time - last_telemetry_time >= 1000) {
         last_telemetry_time = current_time;
         // Print telemetry using the same unified JSON schema
         for (int i = 1; i <= 5; i++) {
-            if (telemetry_table[i].packets_received > 0) {
-                int avg_rssi = telemetry_table[i].rssi_sum / telemetry_table[i].packets_received;
-                uint32_t rate = telemetry_table[i].packets_received;
-                uint32_t drops = telemetry_table[i].dropped_packets;
-                
-                print_json("TELEMETRY", i, NODE_ID, 0, "", 
-                           0, avg_rssi, NODE_ID, 0, "", "", rate, avg_rssi, drops, "");
-
-                // On-device TinyML classification using adaptive baselines
-                float avg_rssi_f = (float)telemetry_table[i].rssi_sum / (float)telemetry_table[i].packets_received;
-                float active_limit = (telemetry_table[i].baseline_samples < 5)
+            portENTER_CRITICAL(&telemetry_lock);
+            auto& peer = telemetry_table[i];
+            uint32_t rate = peer.packets_received;
+            int32_t rssi_sum = peer.rssi_sum;
+            uint32_t drops = peer.dropped_packets;
+            uint32_t duplicates = peer.duplicate_count;
+            uint32_t window_drops = peer.window_drops;
+            peer.packets_received = 0;
+            peer.rssi_sum = 0;
+            peer.duplicate_count = 0;
+            peer.window_drops = 0;
+            portEXIT_CRITICAL(&telemetry_lock);
+            if (rate > 0) {
+                float avg_rssi_f = (float)rssi_sum / rate;
+                int avg_rssi = (int)avg_rssi_f;
+                print_json("TELEMETRY", i, node_id, 0, "", 0, avg_rssi, node_id,
+                           0, "", "", rate, avg_rssi, drops, "");
+                float active_limit = (peer.baseline_samples < 5)
                     ? 30.0f
-                    : fmaxf(10.0f, telemetry_table[i].rate_ema * 3.0f);
+                    : fmaxf(10.0f, peer.rate_ema * 3.0f);
                 float rate_ratio = (float)rate / active_limit;
-                float rssi_delta = (telemetry_table[i].baseline_samples > 0)
-                    ? fabsf(avg_rssi_f - telemetry_table[i].rssi_ema)
+                float rssi_delta = (peer.baseline_samples > 0)
+                    ? fabsf(avg_rssi_f - peer.rssi_ema)
                     : 0.0f;
 
                 float ml_conf = 0.0f;
                 int threat_cls = tinyml_predict_with_conf(
                     (float)rate,
                     rate_ratio,
-                    (float)telemetry_table[i].duplicate_count,
-                    (float)telemetry_table[i].window_drops,
+                    (float)duplicates,
+                    (float)window_drops,
                     rssi_delta,
                     1.0f,
                     &ml_conf
                 );
 
                 if (threat_cls != TINYML_NORMAL && ml_conf >= 0.70f) {
-                    print_json("ALERT", i, NODE_ID, 0, "",
-                               0, avg_rssi, NODE_ID, 0, "DETECTED", "", rate, avg_rssi, drops, tinyml_threat_name(threat_cls));
+                    print_json("ALERT", i, node_id, 0, "",
+                               0, avg_rssi, node_id, 0, "DETECTED", "", rate, avg_rssi, drops, tinyml_threat_name(threat_cls));
                 } else {
-                    if (telemetry_table[i].baseline_samples == 0) {
-                        telemetry_table[i].rate_ema = (float)rate;
-                        telemetry_table[i].rssi_ema = avg_rssi_f;
+                    if (peer.baseline_samples == 0) {
+                        peer.rate_ema = (float)rate;
+                        peer.rssi_ema = avg_rssi_f;
                     } else {
-                        telemetry_table[i].rate_ema = 0.85f * telemetry_table[i].rate_ema + 0.15f * (float)rate;
-                        telemetry_table[i].rssi_ema = 0.70f * telemetry_table[i].rssi_ema + 0.30f * avg_rssi_f;
+                        peer.rate_ema = 0.85f * peer.rate_ema + 0.15f * (float)rate;
+                        peer.rssi_ema = 0.70f * peer.rssi_ema + 0.30f * avg_rssi_f;
                     }
-                    telemetry_table[i].baseline_samples++;
+                    if (peer.baseline_samples < UINT16_MAX) peer.baseline_samples++;
                 }
 
-                telemetry_table[i].packets_received = 0;
-                telemetry_table[i].rssi_sum = 0;
-                telemetry_table[i].duplicate_count = 0;
-                telemetry_table[i].window_drops = 0;
             }
         }
     }
 
-    if (random(0, 100) < 5) {
-        int target = random(1, 4); 
-        while(target == NODE_ID) target = random(1, 4);
-        
+    if (node_id != GATEWAY_ID && current_time - last_heartbeat_time >= 3000) {
+        last_heartbeat_time = current_time;
+        network_packet heartbeat = {};
+        heartbeat.sender_id = node_id;
+        heartbeat.target_id = GATEWAY_ID;
+        if (!assign_sequence(heartbeat)) return;
+        heartbeat.packet_type = 1;
+        heartbeat.ttl = INITIAL_TTL;
+        heartbeat.checksum = compute_packet_checksum(heartbeat);
+        send_packet(heartbeat, GATEWAY_ID);
+    } else if (random(0, 100) < 5) {
+        int target = random(1, 4);
+        while(target == node_id) target = random(1, 4);
+
         int next_hop = random(1, 4);
-        while(next_hop == NODE_ID) next_hop = random(1, 4);
+        while(next_hop == node_id) next_hop = random(1, 4);
 
         network_packet pkt = {};
-        pkt.sender_id = NODE_ID;
+        pkt.sender_id = node_id;
         pkt.target_id = target;
-        pkt.seq_num = current_seq_num++;
+        if (!assign_sequence(pkt)) return;
         pkt.packet_type = 0;
         pkt.ttl = INITIAL_TTL;
 
@@ -246,13 +317,8 @@ void loop() {
         for (int i = 6; i < 16; i++) pkt.dummy_payload[i] = (uint8_t)random(0, 255);
         pkt.checksum = compute_packet_checksum(pkt);
 
-        last_sent_hop = next_hop;
-        last_sent_dst = target;
-        last_sent_seq = pkt.seq_num;
-        last_sent_ttl = pkt.ttl;
-
-        esp_now_send(mesh_macs[next_hop], (uint8_t *) &pkt, sizeof(pkt));
+        send_packet(pkt, next_hop);
     }
-    
+
     delay(50);
 }

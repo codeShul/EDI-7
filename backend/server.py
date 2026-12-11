@@ -166,6 +166,12 @@ async def handle_packet(app: FastAPI, packet: dict) -> Optional[dict]:
     evaluate -> isolate + log on attack. Blocked if either end is isolated."""
     src, dst = packet["src"], packet["dst"]
     recovery = app.state.recovery
+    if packet.get("action") == "SPOOF_FLAGGED":
+        # Older firmware emits an RX record after its MAC mismatch alert.
+        # The claimed sender cannot establish liveness or a replay baseline.
+        if packet.get("receiver"):
+            await _touch_node(app, str(packet["receiver"]))
+        return await _handle_blocked(app, packet)
     if src in recovery.isolated or dst in recovery.isolated:
         return await _handle_blocked(app, packet)
 
@@ -194,6 +200,8 @@ async def handle_tx(app: FastAPI, packet: dict) -> dict:
     view = _packet_view(packet, status)
     if packet.get("src"):
         await _touch_node(app, str(packet["src"]))
+    if packet.get("delivery") == "SUCCESS" and packet.get("hop") in config.NODE_IDS:
+        await _touch_node(app, str(packet["hop"]))
     await manager.broadcast({"type": "telemetry", "data": view})
     return view
 
@@ -205,6 +213,8 @@ async def handle_peer_stats(app: FastAPI, stats: dict) -> dict:
 
     if stats.get("reporter"):
         await _touch_node(app, str(stats["reporter"]))
+    if stats["rate"] > 0 and stats["peer"] in config.NODE_IDS:
+        await _touch_node(app, str(stats["peer"]))
 
     if stats["peer"] not in app.state.recovery.isolated:
         verdict = app.state.decision_engine.evaluate_peer(stats["peer"], stats["reporter"], stats["rate"])

@@ -177,14 +177,16 @@ python -m ml.training.train_models
 python -m ml.inference.model_export_c
 
 # 3. Flash ESP32 Firmware (Arduino IDE)
-# - Set #define NODE_ID (1, 2, or 3) in firmware/common/MeshConfig.h and flash firmware/mesh_node/mesh_node.ino
+# - Select ESP32 Dev Module and flash firmware/mesh_node/mesh_node.ino to each normal board. Its registered station MAC selects its ID.
 # - Flash attack-simulation/esp32_attacker/esp32_attacker.ino to Node 4
 
 # 4. Start the Gateway Backend (PowerShell)
 # Optional: set SECUREMESH_API_TOKEN to a long random secret; otherwise a new
 # token is printed on startup.
-# Hardware mode (reads Node 3 Gateway on COM9):
-$env:SECUREMESH_SIMULATE="0"; uvicorn backend.server:app --reload
+# Hardware mode (reads the Node 1 gateway on its Windows COM port):
+$env:SECUREMESH_SERIAL_PORT="COM5" # Use the port shown in Device Manager
+$env:SECUREMESH_SIMULATE="0"
+uvicorn backend.server:app --reload
 # (Or omit SECUREMESH_SIMULATE=0 to run with the built-in traffic simulator)
 
 # 5. Open the Dashboard

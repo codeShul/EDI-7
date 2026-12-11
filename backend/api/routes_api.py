@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from ..telemetry.serial_reader import SimulatedSource
+from ..telemetry.serial_reader import SerialSource, SimulatedSource
 
 router = APIRouter()
 
@@ -60,16 +60,25 @@ async def get_status(request: Request):
     suspicious = sum(1 for n in nodes if n["status"] == "SUSPICIOUS")
     isolated = sum(1 for n in nodes if n["status"] == "ISOLATED")
     mode = _source_mode(request.app)
+    source = request.app.state.source
+    serial_connected = source.connected if isinstance(source, SerialSource) else None
+    active = sum(1 for n in nodes if n["status"] != "ISOLATED" and
+                 time.time() - request.app.state.node_touch.get(str(n["node_id"]), 0.0) <= 15)
+    network_status = "UNDER_ATTACK" if isolated or suspicious else "HEALTHY"
+    if mode == "SERIAL" and (not serial_connected or
+                             time.time() - max(request.app.state.node_touch.values(), default=0) > 15):
+        network_status = "WAITING_FOR_GATEWAY"
     return {
-        "network_status": "UNDER_ATTACK" if (isolated or suspicious) else "HEALTHY",
+        "network_status": network_status,
         "total_nodes": len(nodes),
-        "active_nodes": sum(1 for n in nodes if n["status"] != "ISOLATED" and
-                            time.time() - request.app.state.node_touch.get(str(n["node_id"]), 0.0) <= 15),
+        "active_nodes": active,
         "suspicious_nodes": suspicious,
         "isolated_nodes": isolated,
         "active_links": recovery.graph.number_of_edges(),
         "total_links": recovery.total_links(),
         "mode": mode,
+        "serial_connected": serial_connected,
+        "serial_port": source.port if isinstance(source, SerialSource) else None,
         "attack_simulation": mode == "SIMULATED",
         "ml_model": (
             request.app.state.decision_engine.ml_engine.model_name

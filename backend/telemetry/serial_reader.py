@@ -13,9 +13,8 @@ TELEMETRY / ALERT):
   patterns the decision engine looks for (DoS flood, replay, RSSI spoofing) so
   detect -> isolate -> reroute can be demonstrated on demand.
 
-`get_source()` picks the real serial link when `SECUREMESH_SIMULATE=0` and the
-configured port is actually reachable, and falls back to the simulator
-otherwise — the rest of the app never needs to know which one is active.
+`get_source()` uses the real serial link when `SECUREMESH_SIMULATE=0`
+and retries that port when the USB gateway is disconnected.
 """
 from __future__ import annotations
 
@@ -241,6 +240,7 @@ class SerialSource(TelemetrySource):
     def __init__(self, port: str, baudrate: int):
         self.port = port
         self.baudrate = baudrate
+        self.connected = False
 
     async def packets(self) -> AsyncIterator[dict]:
         import serial
@@ -248,6 +248,7 @@ class SerialSource(TelemetrySource):
         while True:
             try:
                 ser = await asyncio.to_thread(serial.Serial, self.port, self.baudrate, timeout=1)
+                self.connected = True
                 logger.info("Connected to gateway ESP32 on %s @ %d baud", self.port, self.baudrate)
                 try:
                     while True:
@@ -260,6 +261,7 @@ class SerialSource(TelemetrySource):
                         except json.JSONDecodeError:
                             logger.debug("Ignoring malformed serial line: %s", line)
                 finally:
+                    self.connected = False
                     await asyncio.to_thread(ser.close)
             except Exception as exc:
                 logger.warning("Waiting for USB Gateway on %s... (%s)", self.port, exc)
