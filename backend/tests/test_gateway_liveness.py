@@ -38,6 +38,7 @@ class GatewayLivenessTests(unittest.TestCase):
             def post(**record):
                 self.assertEqual(client.post("/api/telemetry", json=record).status_code, 200)
 
+            self.assertTrue(all(n["last_seen"] is None for n in client.get("/api/nodes").json()))
             self.assertFalse(status()["serial_connected"])
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
             source.connected = True

@@ -1,4 +1,5 @@
 #include <WiFi.h>
+#include <esp_mac.h>
 #include <Preferences.h>
 #include <esp_now.h>
 #include <math.h>
@@ -171,12 +172,16 @@ void setup() {
     init_telemetry();
 
     uint8_t mac[6];
-    WiFi.macAddress(mac);
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        Serial.println("Could not read station MAC");
+        return;
+    }
     for (int id = 1; id <= MAX_NODE_ID; ++id) {
         if (is_known_mac_for_id(id, mac)) node_id = id;
     }
     if (node_id == 0) {
-        Serial.printf("Unregistered station MAC %s. Check MeshConfig.h.\n", WiFi.macAddress().c_str());
+        Serial.printf("Unregistered station MAC %02X:%02X:%02X:%02X:%02X:%02X. Check MeshConfig.h.\n",
+                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         return;
     }
     tx_available = xSemaphoreCreateBinary();

@@ -290,8 +290,7 @@ async def lifespan(app: FastAPI):
     app.state.db = DatabaseEngine(config.DB_PATH)
     await app.state.db.init_db()
     # Preserve incident history and existing isolation decisions across restarts.
-    for node_id in config.NODE_IDS:
-        await app.state.db.upsert_node(str(node_id))
+    await app.state.db.register_nodes(config.NODE_IDS)
 
     ml_engine = MLIDSEngine.try_load(config.ML_MODEL_PATH) if config.ML_IDS_ENABLED else None
     app.state.recovery = RecoveryController(config.NODE_IDS)

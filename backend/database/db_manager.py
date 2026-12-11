@@ -35,23 +35,24 @@ class DatabaseEngine:
             await self._conn.close()
 
     # ---- nodes ---------------------------------------------------------
+    async def register_nodes(self, node_ids: list[int]) -> None:
+        await self._conn.executemany(
+            "INSERT INTO nodes (node_id) VALUES (?) ON CONFLICT(node_id) DO NOTHING",
+            [(str(node_id),) for node_id in node_ids],
+        )
+        await self._conn.commit()
+
     async def upsert_node(self, node_id: str, mac_address: Optional[str] = None,
-                           status: Optional[str] = None) -> None:
-        cur = await self._conn.execute("SELECT status FROM nodes WHERE node_id = ?", (node_id,))
-        row = await cur.fetchone()
-        now = time.time()
-        if row is None:
-            await self._conn.execute(
-                "INSERT INTO nodes (node_id, mac_address, status, last_seen) VALUES (?, ?, ?, ?)",
-                (node_id, mac_address, status or "HEALTHY", now),
-            )
-        else:
-            new_status = status if status is not None else row["status"]
-            await self._conn.execute(
-                "UPDATE nodes SET last_seen = ?, status = ?, "
-                "mac_address = COALESCE(?, mac_address) WHERE node_id = ?",
-                (now, new_status, mac_address, node_id),
-            )
+                          status: Optional[str] = None) -> None:
+        await self._conn.execute(
+            """INSERT INTO nodes (node_id, mac_address, status, last_seen)
+               VALUES (?, ?, COALESCE(?, 'HEALTHY'), ?)
+               ON CONFLICT(node_id) DO UPDATE SET
+                   last_seen = excluded.last_seen,
+                   mac_address = COALESCE(excluded.mac_address, nodes.mac_address),
+                   status = COALESCE(?, nodes.status)""",
+            (node_id, mac_address, status, time.time(), status),
+        )
         await self._conn.commit()
 
     async def set_node_status(self, node_id: str, status: str) -> None:
