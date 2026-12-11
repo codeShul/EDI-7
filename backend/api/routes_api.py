@@ -9,6 +9,7 @@ while the built-in traffic simulator is the active data source).
 from __future__ import annotations
 
 import json
+import time
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -62,7 +63,8 @@ async def get_status(request: Request):
     return {
         "network_status": "UNDER_ATTACK" if (isolated or suspicious) else "HEALTHY",
         "total_nodes": len(nodes),
-        "active_nodes": len(nodes) - isolated,
+        "active_nodes": sum(1 for n in nodes if n["status"] != "ISOLATED" and
+                            time.time() - request.app.state.node_touch.get(str(n["node_id"]), 0.0) <= 15),
         "suspicious_nodes": suspicious,
         "isolated_nodes": isolated,
         "active_links": recovery.graph.number_of_edges(),
@@ -213,10 +215,14 @@ async def simulate_reset(request: Request):
     app = request.app
     source = _require_simulator(app)
     source.reset()
+    app.state.aggregator.reset()
+    app.state.decision_engine.reset()
     for node_id in list(app.state.recovery.isolated):
         app.state.recovery.restore(node_id)
     sync_source(app)
     app.state.blocked_counts.clear()
+    app.state.blocked_last_emit.clear()
+    app.state.spoof_alerts.clear()
     await app.state.db.set_all_nodes_status("HEALTHY")
 
     await record_event(app, "SIM_RESET", 0, action="RESET", status="INFO",

@@ -7,7 +7,7 @@ This guide explains how to launch the complete end-to-end system: starting the b
 Open a terminal in the root of your project folder (`c:\Camputer\Projects\EDI`) and install the required Python packages for the backend server:
 
 ```bash
-pip install fastapi uvicorn aiosqlite pyserial networkx
+pip install -r backend/requirements.txt
 ```
 
 ## 2. Hardware Setup
@@ -24,10 +24,14 @@ The Python backend connects to the Gateway ESP32, processes the telemetry, runs 
 2. Run the server using Uvicorn:
 
 ```bash
+$env:SECUREMESH_SIMULATE="0"
+$env:SECUREMESH_SERIAL_PORT="COM9"
 uvicorn backend.server:app --reload
 ```
 
-3. Look at the terminal output. You should see a message saying the server has successfully connected to the COM port and that Uvicorn is running on `http://0.0.0.0:8000`.
+3. Look at the terminal output. You should see a message saying the server has successfully connected to the COM port and that Uvicorn is running on `http://127.0.0.1:8000`.
+   The server also prints a generated access token; enter it in the dashboard login.
+   Set `SECUREMESH_API_TOKEN` before startup to use a persistent token instead.
 
 ## 4. Opening the Live Dashboard
 

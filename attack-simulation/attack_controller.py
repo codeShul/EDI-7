@@ -331,7 +331,7 @@ class AttackController:
         logger.info("[AUDIT] Stopping simulation. Resetting to NORMAL.")
         try:
             if self.ser and hasattr(self.ser, "write"):
-                self.ser.write(b'{"cmd":"STOP"}\n')
+                self.ser.write(b'{"mode":"IDLE","duration_s":0}\n')
         except Exception:
             pass
         self.broadcast_state("NORMAL", duration_s=0, parameters={})

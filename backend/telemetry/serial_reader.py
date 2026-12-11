@@ -178,6 +178,8 @@ class SimulatedSource(TelemetrySource):
         self._pending.clear()
         self._out.clear()
         self._rx_log.clear()   # otherwise the next TELEMETRY still reports the flood that just stopped
+        self._last_seq.clear()
+        self._drops.clear()
 
     # ---- message stream -------------------------------------------------------
     async def packets(self) -> AsyncIterator[dict]:
@@ -270,9 +272,8 @@ def get_source() -> TelemetrySource:
 
     try:
         import serial
-    except ImportError:
-        logger.warning("pyserial not installed — falling back to simulated telemetry")
-        return SimulatedSource(config.NODE_IDS)
+    except ImportError as exc:
+        raise RuntimeError("pyserial is required when SECUREMESH_SIMULATE=0") from exc
 
     # Always use the real serial source. If it's unplugged, it will just wait.
     return SerialSource(config.SERIAL_PORT, config.SERIAL_BAUDRATE)

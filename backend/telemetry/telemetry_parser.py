@@ -46,6 +46,10 @@ class PacketAggregator:
         self._links: dict[tuple[int, int], _LinkWindow] = {}
         self._senders: dict[int, _SenderState] = {}
 
+    def reset(self) -> None:
+        self._links.clear()
+        self._senders.clear()
+
     def ingest(self, packet: dict) -> Optional[dict]:
         if "src" not in packet or "dst" not in packet:
             return None

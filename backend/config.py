@@ -7,6 +7,8 @@ simulator (the default, useful before hardware/firmware is ready).
 import os
 from pathlib import Path
 
+API_TOKEN = os.getenv("SECUREMESH_API_TOKEN", "")
+
 NODE_COUNT = int(os.getenv("SECUREMESH_NODE_COUNT", "5"))
 NODE_IDS = list(range(1, NODE_COUNT + 1))
 

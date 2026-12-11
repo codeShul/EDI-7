@@ -53,6 +53,10 @@ class DecisionEngine:
         self._rssi_baseline: dict[str, float] = {}
         self._rate_baselines: dict[str, _RateState] = {}
 
+    def reset(self) -> None:
+        self._rssi_baseline.clear()
+        self._rate_baselines.clear()
+
     def _active_rate_limit(self, state: _RateState) -> float:
         """Use the fallback threshold during warm-up, then scale with the ongoing EMA."""
         if not self.adaptive_dos or state.samples < self.dos_warmup_samples or state.baseline is None:

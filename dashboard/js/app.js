@@ -203,8 +203,6 @@
       if (rcv && rcv !== src) {
         var rcvStats = statsFor(rcv);
         rcvStats.times.push(now);
-        recent.push(now);
-        rcvStats.sent++;
         if (t.rssi_instant !== null && t.rssi_instant !== undefined) rcvStats.rssi = t.rssi_instant;
       }
     }
@@ -358,5 +356,28 @@
     setInterval(refreshAll, 5000);
   }
 
-  init();
+  async function authenticate() {
+    var check = await fetch("/api/status");
+    if (check.ok) {
+      $("loginPanel").hidden = true;
+      $("appRoot").hidden = false;
+      init();
+      return;
+    }
+    $("loginPanel").hidden = false;
+  }
+  $("loginForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    try {
+      var result = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: $("loginToken").value }) });
+      if (!result.ok) throw new Error("Invalid access token");
+      $("loginToken").value = "";
+      await authenticate();
+    } catch (err) { $("loginError").textContent = err.message; }
+  });
+  authenticate().catch(function () {
+    $("loginPanel").hidden = false;
+    $("loginError").textContent = "Gateway unavailable; reload to retry.";
+  });
 })();

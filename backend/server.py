@@ -13,13 +13,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from urllib.parse import urlsplit
 
 from . import config
 from .api import routes_api
@@ -170,15 +173,17 @@ async def handle_packet(app: FastAPI, packet: dict) -> Optional[dict]:
     if telemetry is None:
         return None
 
+    # Evaluate before persistence and dashboard delivery so a slow subscriber
+    # cannot postpone detection of this packet.
+    verdict = app.state.decision_engine.evaluate(telemetry)
+    if verdict is not None:
+        await _apply_verdict(app, verdict)
     await app.state.db.insert_telemetry(telemetry)
     await _touch_node(app, str(telemetry["source"]))
     if packet.get("receiver"):
         await _touch_node(app, str(packet["receiver"]))
     await manager.broadcast({"type": "telemetry", "data": telemetry})
 
-    verdict = app.state.decision_engine.evaluate(telemetry)
-    if verdict is not None:
-        await _apply_verdict(app, verdict)
     return telemetry
 
 
@@ -269,6 +274,9 @@ async def _ingest_loop(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.api_token = config.API_TOKEN or secrets.token_urlsafe(32)
+    if not config.API_TOKEN:
+        logger.warning("Generated gateway access token: %s", app.state.api_token)
     app.state.db = DatabaseEngine(config.DB_PATH)
     await app.state.db.init_db()
     # Preserve incident history and existing isolation decisions across restarts.
@@ -315,8 +323,47 @@ app = FastAPI(title="SecureMesh AI Gateway", lifespan=lifespan)
 app.include_router(routes_api.router, prefix="/api")
 
 
+def _authorized(headers, cookies, token: str) -> bool:
+    origin = headers.get("origin")
+    if origin and urlsplit(origin).netloc.lower() != headers.get("host", "").lower():
+        return False
+    authorization = headers.get("authorization", "")
+    bearer = authorization[7:] if authorization.startswith("Bearer ") else ""
+    supplied = bearer or cookies.get("securemesh_session", "")
+    return bool(supplied) and secrets.compare_digest(supplied.encode("utf-8"), token.encode("utf-8"))
+
+
+@app.middleware("http")
+async def require_api_auth(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.url.path != "/api/login":
+        if not _authorized(request.headers, request.cookies, request.app.state.api_token):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+    return await call_next(request)
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower():
+        return JSONResponse({"detail": "Invalid origin"}, status_code=403)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    supplied = body.get("token", "") if isinstance(body, dict) else ""
+    if not isinstance(supplied, str) or not secrets.compare_digest(supplied.encode("utf-8"), request.app.state.api_token.encode("utf-8")):
+        return JSONResponse({"detail": "Invalid access token"}, status_code=401)
+    response = JSONResponse({"ok": True})
+    response.set_cookie("securemesh_session", request.app.state.api_token, httponly=True,
+                        samesite="strict", secure=request.url.scheme == "https")
+    return response
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    if not _authorized(websocket.headers, websocket.cookies, websocket.app.state.api_token):
+        await websocket.close(code=1008)
+        return
     await manager.connect(websocket)
     try:
         while True:
@@ -341,4 +388,4 @@ if DASHBOARD_DIR.exists():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("backend.server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("backend.server:app", host="127.0.0.1", port=8000, reload=True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import asyncio
 
 from fastapi import WebSocket
 
@@ -24,14 +25,16 @@ class ConnectionManager:
 
     async def broadcast(self, message: dict) -> None:
         payload = json.dumps(message, default=str)
-        stale = []
-        for websocket in self.active:
+        async def send(websocket):
             try:
-                await websocket.send_text(payload)
+                await asyncio.wait_for(websocket.send_text(payload), timeout=0.5)
+                return None
             except Exception:
-                stale.append(websocket)
+                return websocket
+        stale = await asyncio.gather(*(send(ws) for ws in list(self.active)))
         for websocket in stale:
-            self.disconnect(websocket)
+            if websocket is not None:
+                self.disconnect(websocket)
 
 
 manager = ConnectionManager()

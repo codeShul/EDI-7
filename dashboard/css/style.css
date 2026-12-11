@@ -217,3 +217,4 @@ tr.empty td { text-align: center; color: var(--muted); font-family: var(--font-s
 
 #topology .node.offline circle { stroke: var(--muted); stroke-dasharray: 2 2; }
 
+[hidden] { display: none !important; }

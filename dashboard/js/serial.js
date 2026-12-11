@@ -17,7 +17,10 @@ var SerialBridge = (function () {
   function isConnected() { return running; }
 
   function post(path, body) {
-    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (response) {
+      if (!response.ok) throw new Error("Gateway returned HTTP " + response.status);
+      return response;
+    });
   }
 
   function drain() {
@@ -25,7 +28,7 @@ var SerialBridge = (function () {
     draining = true;
     return (async function () {
       while (queue.length && running) {
-        try { await post("/api/telemetry", queue.shift()); } catch (e) { /* backend unreachable: drop the packet */ }
+        try { await post("/api/telemetry", queue.shift()); } catch (e) { callbacks.onMessage("Telemetry was dropped: " + e.message, "error"); }
       }
       draining = false;
     })();
@@ -38,7 +41,7 @@ var SerialBridge = (function () {
       // Every gateway line is a JSON object (RX / TX / TELEMETRY / ALERT, see
       // docs/serial_json_schema.md); the backend decides what to do with each.
       if (packet === null || typeof packet !== "object" || Array.isArray(packet)) return;
-      if (queue.length >= MAX_QUEUE) queue.shift();
+      if (queue.length >= MAX_QUEUE) { queue.shift(); callbacks.onMessage("Telemetry queue full; oldest packet dropped.", "error"); }
       queue.push(packet);
       drain();
     } catch (e) { /* partial or non-JSON boot line: ignore */ }
@@ -72,7 +75,11 @@ var SerialBridge = (function () {
 
     running = true;
     try { writer = port.writable.getWriter(); } catch (e) { writer = null; }  // for send()
-    try { await post("/api/simulate/enabled", { enabled: false }); } catch (e) {}
+    try { await post("/api/simulate/enabled", { enabled: false }); } catch (e) {
+      callbacks.onMessage("Could not pause simulator: " + e.message, "error");
+      await cleanup();
+      return;
+    }
     callbacks.onChange(true);
 
     var decoder = new TextDecoderStream();

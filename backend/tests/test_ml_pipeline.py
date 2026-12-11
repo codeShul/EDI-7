@@ -7,16 +7,23 @@ from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import backend.config as cfg
 from backend.decision_engine.decision_rules import DecisionEngine
 from ml.inference.ids_engine import MLIDSEngine
-from ml.inference.model_export_c import export_to_cpp
+from ml.inference.model_export_c import export_to_cpp, _emit_tree_node
 from ml.training.generate_dataset import CLASSES, generate_dataset
 from ml.training.train_models import train_and_evaluate
 
 
 class TestMLPipeline(unittest.TestCase):
+    def test_export_rejects_unknown_class(self):
+        from types import SimpleNamespace
+        tree = SimpleNamespace(feature=[-2], value=[[[1]]])
+        with self.assertRaisesRegex(ValueError, "unsupported class"):
+            _emit_tree_node(tree, [], ["Unrecognized"], 0, 1)
+
     @classmethod
     def setUpClass(cls):
         cls._model_tmp = tempfile.TemporaryDirectory()
@@ -33,8 +40,20 @@ class TestMLPipeline(unittest.TestCase):
     def test_history_and_isolation_survive_restart_and_spoof_does_not_isolate_claimed_node(self) -> None:
         from backend.server import app
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "SIMULATE", True):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "SIMULATE", True), patch.object(cfg, "API_TOKEN", "test-token"):
             with TestClient(app) as client:
+                self.assertEqual(client.get("/api/status").status_code, 401)
+                with self.assertRaises(WebSocketDisconnect):
+                    with client.websocket_connect("/ws"):
+                        pass
+                self.assertEqual(client.post("/api/login", json={"token": "wrong"}).status_code, 401)
+                self.assertEqual(client.post("/api/login", json={"token": "test-token"}, headers={"Origin": "https://evil.example"}).status_code, 403)
+                self.assertEqual(client.post("/api/login", json={"token": "test-token"}).status_code, 200)
+                with client.websocket_connect("/ws", headers={"Origin": "http://testserver"}):
+                    pass
+                with self.assertRaises(WebSocketDisconnect):
+                    with client.websocket_connect("/ws", headers={"Origin": "https://evil.example"}):
+                        pass
                 response = client.post("/api/telemetry", json={
                     "type": "ALERT", "src": 1, "receiver": 3,
                     "action": "DETECTED", "threat": "SPOOFING",
@@ -48,6 +67,7 @@ class TestMLPipeline(unittest.TestCase):
                 self.assertTrue(any(e["action"] == "LOG_ONLY" for e in client.get("/api/events").json()))
                 self.assertEqual(client.post("/api/control/isolate", json={"node_id": 4}).status_code, 200)
             with TestClient(app) as client:
+                client.headers["Authorization"] = "Bearer test-token"
                 self.assertIn(4, client.get("/api/topology").json()["isolated"])
                 self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
 
@@ -160,7 +180,8 @@ class TestMLPipeline(unittest.TestCase):
         cfg.SIMULATE = True
         from backend.server import app
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "ML_MODEL_PATH", str(self._models_dir / "ids_model.joblib")), TestClient(app) as client:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "ML_MODEL_PATH", str(self._models_dir / "ids_model.joblib")), patch.object(cfg, "API_TOKEN", "test-token"), TestClient(app) as client:
+            client.headers["Authorization"] = "Bearer test-token"
             status = client.get("/api/status").json()
             self.assertIsNotNone(status["ml_model"])
 

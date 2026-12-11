@@ -181,12 +181,16 @@ python -m ml.inference.model_export_c
 # - Flash attack-simulation/esp32_attacker/esp32_attacker.ino to Node 4
 
 # 4. Start the Gateway Backend (PowerShell)
+# Optional: set SECUREMESH_API_TOKEN to a long random secret; otherwise a new
+# token is printed on startup.
 # Hardware mode (reads Node 3 Gateway on COM9):
 $env:SECUREMESH_SIMULATE="0"; uvicorn backend.server:app --reload
 # (Or omit SECUREMESH_SIMULATE=0 to run with the built-in traffic simulator)
 
 # 5. Open the Dashboard
 # Visit http://127.0.0.1:8000 in Chrome/Edge (do not open index.html via file:///)
+# Sign in using the configured token (or the token printed by the server).
+# API clients may instead send Authorization: Bearer <token>.
 
 # 6. Run Tests
 python -m unittest discover -s backend/tests -v

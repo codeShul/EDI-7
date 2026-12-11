@@ -42,7 +42,9 @@ def _emit_tree_node(tree, feature_names: list[str], classes: list[str], node: in
     best_idx = int(np.argmax(counts))
     label = str(classes[best_idx])
     conf = float(counts[best_idx]) / total
-    enum_name, _ = CLASS_TO_ENUM.get(label, ("TINYML_NORMAL", 0))
+    if label not in CLASS_TO_ENUM:
+        raise ValueError(f"Cannot export unsupported class {label!r}")
+    enum_name, _ = CLASS_TO_ENUM[label]
     return [
         f"{pad}if (out_confidence) *out_confidence = {conf:.4f}f;",
         f"{pad}return {enum_name};",
