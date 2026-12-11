@@ -41,6 +41,11 @@ inline uint16_t compute_packet_checksum(const network_packet& pkt) {
 #define TODAY_ATTACKER_ID 3
 #define PLANNED_ATTACKER_ID 5
 
+// Today's three-board setup has only Nodes 1 and 2 as mesh participants;
+// Node 3 is the attacker. Set to 1 for the original four-node mesh and
+// register Node 3's MAC below before flashing that profile.
+#define SECUREMESH_PROFILE_ORIGINAL 0
+
 // Set to 1 once all legitimate peers are flashed with matching PMK/LMK keys
 #define ENABLE_ESPNOW_ENCRYPTION 0
 static const uint8_t ESPNOW_PMK[16] = { 'S','e','c','u','r','e','M','e','s','h','P','M','K','0','0','1' };
@@ -56,5 +61,15 @@ const uint8_t mesh_macs[6][6] = {
     {0x70, 0x4B, 0xCA, 0x46, 0x79, 0xF4}, // Node 4 (ESP 4)
     {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}  // Node 5 (planned ESP32-CAM attacker; MAC TBD)
 };
+
+inline bool is_mesh_participant(uint8_t id) {
+    if (id < 1 || id > MAX_NODE_ID) return false;
+#if SECUREMESH_PROFILE_ORIGINAL
+    if (id > 4) return false;
+#else
+    if (id > 2) return false;
+#endif
+    return mesh_macs[id][0] != 0x00 && mesh_macs[id][0] != 0xFF;
+}
 
 #endif // MESH_CONFIG_H

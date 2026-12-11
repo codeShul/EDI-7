@@ -58,14 +58,21 @@ static const uint16_t UNREGISTERED_DOS_PACKET_LIMIT = 30;
 UnregisteredWindow unregistered_windows[UNREGISTERED_WINDOW_COUNT] = {};
 
 bool is_known_mac_for_id(uint8_t id, const uint8_t *mac) {
-    if (mac == nullptr || id < 1 || id > MAX_NODE_ID) return false;
-    if (mesh_macs[id][0] == 0xFF || mesh_macs[id][0] == 0x00) return false;
+    if (mac == nullptr || !is_mesh_participant(id)) return false;
     return memcmp(mac, mesh_macs[id], 6) == 0;
 }
 
 bool is_registered_id(uint8_t id) {
-    if (id < 1 || id > MAX_NODE_ID) return false;
-    return mesh_macs[id][0] != 0xFF && mesh_macs[id][0] != 0x00;
+    return is_mesh_participant(id);
+}
+
+uint8_t random_mesh_peer_excluding(uint8_t excluded_id) {
+    uint8_t candidates[MAX_NODE_ID];
+    uint8_t count = 0;
+    for (uint8_t id = 1; id <= MAX_NODE_ID; ++id) {
+        if (id != excluded_id && is_mesh_participant(id)) candidates[count++] = id;
+    }
+    return count == 0 ? 0 : candidates[random(0, count)];
 }
 
 // The ONE universal JSON print function
@@ -154,6 +161,11 @@ void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
 
 void send_packet(const network_packet& pkt, uint8_t hop) {
     const char* type = pkt.packet_type == 1 ? "HEARTBEAT" : (pkt.packet_type == 2 ? "ROUTE_SYNC" : "DATA");
+    if (!is_mesh_participant(pkt.target_id) || !is_mesh_participant(hop)) {
+        print_json("TX", node_id, pkt.target_id, pkt.seq_num, type, pkt.ttl, 0,
+                   node_id, hop, "REJECTED", "FAIL", 0, 0, 0, "INVALID_MESH_DESTINATION");
+        return;
+    }
     if (xSemaphoreTake(tx_available, 0) == pdTRUE) {
         last_sent_hop = hop;
         last_sent_dst = pkt.target_id;
@@ -195,7 +207,7 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
 
     // Reject unregistered IDs, but measure their short-window traffic first so
     // the demo can distinguish a flood/replay from a low-rate rogue frame.
-    if (pkt.target_id < 1 || pkt.target_id > MAX_NODE_ID) return;
+    if (!is_mesh_participant(pkt.target_id)) return;
     if (!is_registered_id(pkt.sender_id)) {
         evaluate_unregistered_frame(pkt, rssi, src_mac);
         return;
@@ -265,7 +277,7 @@ void setup() {
     #endif
 
     for (int i = 1; i <= MAX_NODE_ID; i++) {
-        if (i == node_id || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue;
+        if (i == node_id || !is_mesh_participant(i)) continue;
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);
         peerInfo.channel = 0;
@@ -365,11 +377,9 @@ void loop() {
         heartbeat.checksum = compute_packet_checksum(heartbeat);
         send_packet(heartbeat, GATEWAY_ID);
     } else if (random(0, 100) < 5) {
-        int target = random(1, 4);
-        while(target == node_id) target = random(1, 4);
-
-        int next_hop = random(1, 4);
-        while(next_hop == node_id) next_hop = random(1, 4);
+        uint8_t target = random_mesh_peer_excluding(node_id);
+        uint8_t next_hop = random_mesh_peer_excluding(node_id);
+        if (target == 0 || next_hop == 0) return;
 
         network_packet pkt = {};
         pkt.sender_id = node_id;

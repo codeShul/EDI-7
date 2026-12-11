@@ -20,6 +20,7 @@ Node 1 is the gateway in both profiles. Set the same profile name in the backend
 - Legitimate nodes: 1 and 2.
 - Gateway: Node 1, USB connected to the PC.
 - Attacker: Node 3.
+- `SECUREMESH_PROFILE_ORIGINAL` remains `0` in `MeshConfig.h`; Nodes 1 and 2 will only route to each other.
 - In Arduino IDE build options, compile the attacker sketch with `ATTACKER_NODE_ID=3`.
 
 ### Original project (five boards)
@@ -27,6 +28,7 @@ Node 1 is the gateway in both profiles. Set the same profile name in the backend
 - Legitimate nodes: 1, 2, 3, and 4.
 - Gateway: Node 1, USB connected to the PC.
 - Attacker: Node 5 (ESP32-CAM); add its station MAC to `MeshConfig.h` before flashing.
+- Set `SECUREMESH_PROFILE_ORIGINAL` to `1` and register Node 3's station MAC in `MeshConfig.h` before flashing the normal-node firmware.
 - Compile the attacker sketch with `ATTACKER_NODE_ID=5`.
 
 ## 3. Hardware Setup
