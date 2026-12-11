@@ -42,9 +42,8 @@ from typing import Any, Dict, Optional
 ATTACK_MODES = ["DOS", "REPLAY", "SPOOFING", "BLACKHOLE", "ROGUE_NODE"]
 VALID_MODES = ["NORMAL", *ATTACK_MODES, "IDLE"]
 
-# The gateway (Node 3, docs/integration_steps.md) is the only node whose serial
-# port is logged, and it only hears frames addressed to it, so attacks are
-# aimed at it by default.
+# The gateway is Node 1. Legacy serial-capture scenarios default to it as the
+# target; hardware attacks are controlled directly by the dashboard.
 GATEWAY_ID = 1
 
 logger = logging.getLogger("AttackController")

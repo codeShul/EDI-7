@@ -20,11 +20,6 @@
 
   async function api(path, options) {
     var res = await fetch(path, options);
-    if (res.status === 401 && $("loginPanel").hidden) {
-      // A gateway restart can rotate the session token while this tab is open.
-      window.location.reload();
-      throw new Error("Gateway sign-in required");
-    }
     var body = null;
     try { body = await res.json(); } catch (e) { /* empty body */ }
     if (!res.ok) throw new Error((body && body.detail) || res.statusText);
@@ -469,28 +464,5 @@
     setInterval(refreshAll, 5000);
   }
 
-  async function authenticate() {
-    var check = await fetch("/api/status");
-    if (check.ok) {
-      $("loginPanel").hidden = true;
-      $("appRoot").hidden = false;
-      init();
-      return;
-    }
-    $("loginPanel").hidden = false;
-  }
-  $("loginForm").addEventListener("submit", async function (event) {
-    event.preventDefault();
-    try {
-      var result = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: $("loginToken").value }) });
-      if (!result.ok) throw new Error("Invalid access token");
-      $("loginToken").value = "";
-      await authenticate();
-    } catch (err) { $("loginError").textContent = err.message; }
-  });
-  authenticate().catch(function () {
-    $("loginPanel").hidden = false;
-    $("loginError").textContent = "Gateway unavailable; reload to retry.";
-  });
+  init();
 })();

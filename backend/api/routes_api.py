@@ -1,8 +1,8 @@
 """REST API for the SecureMesh AI gateway.
 
-Endpoints follow docs/project.md.txt section 20 (`GET /api/nodes`,
-`/api/topology`, `/api/telemetry`, `/api/events`, `/api/routes`, `/api/status`,
-`POST /api/telemetry`, `/api/control/isolate`, `/api/control/restore`), plus
+Endpoints include `GET /api/nodes`, `/api/topology`, `/api/telemetry`,
+`/api/events`, `/api/routes`, `/api/status`, `POST /api/telemetry`,
+`/api/control/isolate`, `/api/control/restore`, plus
 `/api/simulate/*` for the demo controls (attack injection is only available
 while the built-in traffic simulator is the active data source).
 """
@@ -80,12 +80,7 @@ async def get_status(request: Request):
         "serial_connected": serial_connected,
         "serial_port": source.port if isinstance(source, SerialSource) else None,
         "attack_simulation": mode == "SIMULATED",
-        "ml_model": (
-            request.app.state.decision_engine.ml_engine.model_name
-            if request.app.state.decision_engine.ml_engine is not None
-            else None
-        ),
-        "dos_limits": request.app.state.decision_engine.current_limits(),
+        "detection_authority": "firmware",
     }
 
 
@@ -140,9 +135,9 @@ async def get_routes(request: Request):
 async def post_telemetry(request: Request):
     """Lets a gateway push one JSON line of docs/serial_json_schema.md (RX, TX,
     TELEMETRY or ALERT) over HTTP instead of USB serial, e.g. from the
-    dashboard's WebSerial bridge. It goes through the exact same ingestion path
-    (aggregation, decision engine, DB, WebSocket broadcast) as the background
-    feed. Lines outside the schema are acknowledged and ignored."""
+    dashboard's WebSerial bridge. It follows the same display path (normalize,
+    persist, WebSocket broadcast) as the background feed. Firmware owns attack
+    classification. Lines outside the schema are acknowledged and ignored."""
     from ..server import handle_message  # deferred import avoids a circular import at load time
 
     try:
@@ -225,13 +220,11 @@ async def simulate_reset(request: Request):
     source = _require_simulator(app)
     source.reset()
     app.state.aggregator.reset()
-    app.state.decision_engine.reset()
     for node_id in list(app.state.recovery.isolated):
         app.state.recovery.restore(node_id)
     sync_source(app)
     app.state.blocked_counts.clear()
     app.state.blocked_last_emit.clear()
-    app.state.spoof_alerts.clear()
     await app.state.db.set_all_nodes_status("HEALTHY")
 
     await record_event(app, "SIM_RESET", 0, action="RESET", status="INFO",

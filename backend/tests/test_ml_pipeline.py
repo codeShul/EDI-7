@@ -7,8 +7,6 @@ from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
-
 import backend.config as cfg
 from backend.decision_engine.decision_rules import DecisionEngine
 from ml.inference.ids_engine import MLIDSEngine
@@ -40,27 +38,19 @@ class TestMLPipeline(unittest.TestCase):
     def test_history_and_isolation_survive_restart_and_spoof_does_not_isolate_claimed_node(self) -> None:
         from backend.server import app
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "SIMULATE", True), patch.object(cfg, "API_TOKEN", "test-token"):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "SIMULATE", True):
             with TestClient(app) as client:
-                self.assertEqual(client.get("/api/status").status_code, 401)
-                with self.assertRaises(WebSocketDisconnect):
-                    with client.websocket_connect("/ws"):
-                        pass
-                self.assertEqual(client.post("/api/login", json={"token": "wrong"}).status_code, 401)
-                self.assertEqual(client.post("/api/login", json={"token": "test-token"}, headers={"Origin": "https://evil.example"}).status_code, 403)
-                self.assertEqual(client.post("/api/login", json={"token": "test-token"}).status_code, 200)
+                self.assertEqual(client.get("/api/status").status_code, 200)
+                self.assertEqual(client.post("/api/login", json={"token": "ignored"}).status_code, 404)
                 with client.websocket_connect("/ws", headers={"Origin": "http://testserver"}):
                     pass
-                with self.assertRaises(WebSocketDisconnect):
-                    with client.websocket_connect("/ws", headers={"Origin": "https://evil.example"}):
-                        pass
                 response = client.post("/api/telemetry", json={
                     "type": "ALERT", "src": 1, "receiver": 3,
                     "action": "DETECTED", "threat": "SPOOFING",
                 })
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn(1, client.get("/api/topology").json()["isolated"])
-                self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
+                self.assertTrue(any(e["event_type"] == "ATTACK_DETECTED" and e["action"] == "DETECTED" for e in client.get("/api/events").json()))
                 client.post("/api/telemetry", json={"type": "ALERT", "src": 2, "receiver": 3,
                             "action": "LOG_ONLY", "threat": "DOS"})
                 self.assertNotIn(2, client.get("/api/topology").json()["isolated"])
@@ -69,9 +59,8 @@ class TestMLPipeline(unittest.TestCase):
                 # restart persistence rather than addressing the other profile's attacker.
                 self.assertEqual(client.post("/api/control/isolate", json={"node_id": 2}).status_code, 200)
             with TestClient(app) as client:
-                client.headers["Authorization"] = "Bearer test-token"
                 self.assertIn(2, client.get("/api/topology").json()["isolated"])
-                self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
+                self.assertTrue(any(e["event_type"] == "ATTACK_DETECTED" and e["action"] == "DETECTED" for e in client.get("/api/events").json()))
 
     def test_ml_engine_loads_trained_model_and_classifies_all_classes(self) -> None:
         engine = MLIDSEngine.try_load(self._models_dir / "ids_model.joblib")
@@ -178,14 +167,13 @@ class TestMLPipeline(unittest.TestCase):
             self.assertIn("TINYML_DOS", content)
             self.assertIn("TINYML_SPOOFING", content)
 
-    def test_fastapi_loads_ml_model_and_logs_on_device_alert(self) -> None:
+    def test_fastapi_displays_firmware_alert_without_pc_inference(self) -> None:
         cfg.SIMULATE = True
         from backend.server import app
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), patch.object(cfg, "ML_MODEL_PATH", str(self._models_dir / "ids_model.joblib")), patch.object(cfg, "API_TOKEN", "test-token"), TestClient(app) as client:
-            client.headers["Authorization"] = "Bearer test-token"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cfg, "DB_PATH", str(Path(tmp) / "test.db")), TestClient(app) as client:
             status = client.get("/api/status").json()
-            self.assertIsNotNone(status["ml_model"])
+            self.assertEqual(status["detection_authority"], "firmware")
 
             # Simulate an on-device TinyML ALERT arriving from Node 3
             r = client.post("/api/telemetry", json={
@@ -194,9 +182,9 @@ class TestMLPipeline(unittest.TestCase):
             })
             self.assertEqual(r.status_code, 200)
             events = client.get("/api/events?limit=10").json()
-            self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "ISOLATE" for e in events))
+            self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "DETECTED" for e in events))
             topo = client.get("/api/topology").json()
-            self.assertIn(4, topo["isolated"])
+            self.assertNotIn(4, topo["isolated"])
 
 
 if __name__ == "__main__":

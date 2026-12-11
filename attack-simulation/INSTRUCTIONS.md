@@ -98,7 +98,7 @@ Merge `baseline.csv` and `attack.csv` (same columns, just concatenate the rows) 
 
 ## 5. Telemetry Schema Reference
 
-### `--format telemetry` (default, `docs/integration_steps.md` Phase A)
+### `--format telemetry` (default)
 
 | Column | Description |
 |---|---|

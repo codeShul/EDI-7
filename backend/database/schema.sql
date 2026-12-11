@@ -1,5 +1,5 @@
 -- SecureMesh AI gateway database schema (SQLite).
--- Matches the conceptual schema in docs/project.md.txt and docs/myrole.txt.
+-- Runtime schema for dashboard history and session state.
 
 CREATE TABLE IF NOT EXISTS nodes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

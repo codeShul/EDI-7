@@ -6,7 +6,7 @@ var PacketInspector = (function () {
 
   var MAX_BUFFER = 500;   // packets kept in memory
   var MAX_ROWS = 100;     // rows kept in the DOM
-  // network_packet.packet_type from docs/mesh_base_plan.md
+  // Packet type values are defined in firmware/common/MeshConfig.h.
   var TYPE_CODE = { DATA: 0, HEARTBEAT: 1, ROUTE_SYNC: 2 };
 
   var buffer = [], counter = 0, paused = false, selected = null;

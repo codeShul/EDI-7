@@ -42,7 +42,7 @@ Flash the same `firmware/mesh_node/mesh_node.ino` to each normal board over USB 
 
 ## 4. Starting the Backend Server
 
-The Python backend connects to the Gateway ESP32, processes the telemetry, runs the AI decision engine, and streams the data to the web dashboard.
+The ESP32 network and on-device IDS continue operating without the PC or backend. The backend receives firmware telemetry and detection reports, stores them, and serves the dashboard; it does not run the IDS model. With the PC off, only monitoring and dashboard-controlled attacker commands are unavailable.
 
 1. Open a terminal in your project root.
 2. Run the server using Uvicorn:
@@ -54,8 +54,7 @@ $env:SECUREMESH_ROLE_PROFILE="today" # change to original for the full project t
 .\.venv\Scripts\python.exe -m uvicorn backend.server:app --host 127.0.0.1 --port 8000
 ```
 
-3. Look for Uvicorn running on `http://127.0.0.1:8000`. The backend prints a generated access token; enter it in the dashboard login.
-   Set `SECUREMESH_API_TOKEN` before startup to use a persistent token instead.
+3. Look for Uvicorn running on `http://127.0.0.1:8000`. The backend does not load an IDS model; it receives and displays the ESP32's telemetry and alerts.
 
 ## 4. Opening the Live Dashboard
 
@@ -63,15 +62,14 @@ The dashboard website (located in the `dashboard/` directory) is automatically h
 
 1. Open a modern web browser (Google Chrome or Microsoft Edge).
 2. Navigate to: [http://localhost:8000](http://localhost:8000)
-3. Sign in with the backend access token.
-4. Click **Connect USB (WebSerial)** and select Node 1's COM9 port.
-5. Click **Connect attacker USB** and select Node 3's different COM port.
-6. Choose the attack, target, duration, and packet interval, then click **Start selected attack**. **Stop attack** ends it early.
+3. The dashboard opens directly. Click **Connect USB (WebSerial)** and select Node 1's COM9 port.
+4. Click **Connect attacker USB** and select Node 3's different COM port.
+5. Choose the attack, target, duration, and packet interval, then click **Start selected attack**. **Stop attack** ends it early.
 
 ## What to Expect
 - **Live Traffic:** You will immediately see nodes on the screen with animated lines representing the packets flying between them.
 - **Telemetry:** The packet rate, RSSI, and drop counters will update in real-time.
-- **Attack Detection:** Attack traffic is analyzed by the backend. Its topology isolation is a software model; radio-level quarantine is not implemented yet.
+- **Attack Detection:** ESP32 firmware makes runtime detection decisions and sends reports to the dashboard. Radio-level quarantine still requires firmware enforcement on each node.
 - **Manual attacker control:** Node 3 stays idle until the dashboard sends a selected attack command over its USB serial port.
 
 ---

@@ -7,16 +7,8 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<section id="loginPanel" class="panel" hidden>
-  <h2>Gateway login</h2>
-  <p>Enter the access token configured for this gateway or printed in its startup log.</p>
-  <form id="loginForm"><label for="loginToken">Access token</label>
-    <input id="loginToken" type="password" autocomplete="current-password" required>
-    <button type="submit">Connect</button></form>
-  <p id="loginError" role="alert"></p>
-</section>
 <div id="alertFlash" aria-hidden="true"></div>
-<div class="app" id="appRoot" hidden>
+<div class="app" id="appRoot">
 
   <header class="topbar">
     <div class="brand">

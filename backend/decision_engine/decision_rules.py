@@ -1,8 +1,7 @@
-"""Intrusion Detection engine combining adaptive thresholds and trained ML models.
+"""Offline IDS comparison logic; not imported by the live dashboard service.
 
-Evaluates rolling link telemetry (`evaluate`) using a trained scikit-learn
-classifier when provided, falling back cleanly to adaptive rate/replay/RSSI
-thresholds. `evaluate_peer` handles 1-second per-peer TELEMETRY summaries.
+This module remains for research comparisons. Runtime inference and security
+actions are performed by the ESP32 firmware.
 """
 from __future__ import annotations
 

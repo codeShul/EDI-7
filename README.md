@@ -37,18 +37,18 @@ Modern IoT mesh networks are increasingly deployed in critical infrastructure, b
 | [2] | [Placeholder Author, 2024] | Random Forest models can classify IoT attack vectors with 98% accuracy. | Models are rarely integrated with automated radio-level isolation mechanisms. |
 
 ### 2.2 Proposed Solution
-SecureMesh AI is a fully decentralized, 3-layer architecture combining an ESP-NOW wireless mesh, an On-Device ML-based IDS (TinyML Decision Trees), and a WebSerial passive monitoring dashboard. Instead of relying on an external Edge PC to make security decisions, every individual ESP32 runs a highly optimized Machine Learning classifier directly in its firmware. Each node independently extracts live telemetry from its peers, classifies malicious traffic (DoS, Replay, Spoofing) in real-time, and autonomously severs links with rogue nodes to dynamically reroute traffic, achieving true Edge-AI independence.
+The runtime design puts attack classification on the ESP32 firmware. The PC receives firmware telemetry and detection reports, then displays them; the backend does not run an IDS model or decide to quarantine a node. In the current prototype, the normal mesh-node sketch runs an exported TinyML decision tree on registered-peer telemetry. The attacker sketch sends commanded traffic and does not run the IDS. Radio-level quarantine and distributed recovery still need implementation; dashboard topology changes alone do not enforce them.
 
 ### 2.3 Technical Approach
 - **Mesh Protocol**: ESP-NOW (for offline, router-less, ultra-low latency MAC-to-MAC communication).
-- **AI/ML Engine**: Scikit-Learn in Python (trained on a PC), then exported to raw C++ using `m2cgen` (Model to C Generator) to run natively on the ESP32 microcontrollers.
+- **AI/ML Engine**: The TinyML decision tree is compiled into C++ in firmware. Python training/evaluation/export scripts are development tools only; the live backend does not load or infer with a Python model.
 - **Gateway Link**: USB WebSerial API (passively bridges mesh telemetry to the dashboard without acting as a master node).
 - **Visualization**: HTML5/Vanilla JS with SVG canvas for 60fps topology rendering.
 
 ### 2.4 Feasibility
-- **Technical:** High. Decision Trees compiled via `m2cgen` consume $<2\text{ KB}$ of Flash/RAM, fitting easily alongside the ESP-NOW networking stack on the ESP32.
+- **Technical:** A small decision tree is exported as C++ and compiled into the ESP32 firmware alongside the ESP-NOW networking stack.
 - **Economic:** Highly affordable; the entire hardware footprint costs under $30.
-- **Operational:** Works completely offline without needing a Wi-Fi router or an Edge PC to function, making it ideal for remote or harsh environments.
+- **Operational:** ESP-NOW communication and firmware classification run without the PC or a Wi-Fi router. With the PC off, the browser display and manual USB attacker controls are unavailable; the node network keeps operating.
 - **Schedule:** Divided into concrete, iterative phases ensuring steady progress from basic P2P links to full TinyML integration.
 
 ---
@@ -140,7 +140,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 | Technology | Purpose |
 |---|---|
 | **ESP-NOW (C++)** | Protocol for ultra-low latency, routerless IoT communication. |
-| **Python / m2cgen** | Training the ML models on PC and compiling them into raw C++ for the microcontrollers. |
+| **Python / scikit-learn** | Offline training and exporting the compact C++ decision tree; not used by the live dashboard backend. |
 | **HTML5 WebSerial API** | Bridging physical hardware directly to the browser UI without a server. |
 
 ### 8.3 Tools
@@ -156,7 +156,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 EDI/
 ├── firmware/           # ESP32 mesh node firmware, common headers, TinyMLModel.h, & hardware tests
 ├── attack-simulation/  # Profile-selectable attacker firmware, scenarios, & dataset generator
-├── backend/            # FastAPI server, serial ingest, SQLite DB, adaptive/ML IDS, & unit tests
+├── backend/            # Display API, serial ingest, SQLite DB, topology view, & unit tests
 ├── ml/                 # Dataset generator, scikit-learn training/eval scripts, & C++ TinyML exporter
 ├── dashboard/          # Real-time web dashboard (SVG topology, packet inspector, incident logs)
 └── docs/               # Architecture blueprints, serial schema, setup guides, & academic reports
@@ -172,7 +172,8 @@ git clone https://github.com/codeShul/EDI-7.git
 cd EDI-7
 pip install -r backend/requirements.txt
 
-# 2. Train ML models & regenerate TinyML C++ header (if needed on fresh clone)
+# 2. Optional offline model development (not needed to run the display)
+pip install -r ml/requirements.txt
 python -m ml.training.train_models
 python -m ml.inference.model_export_c
 
@@ -183,9 +184,7 @@ python -m ml.inference.model_export_c
 # - Original: Nodes 1-4 legitimate, Node 1 gateway, Node 5 attacker. Compile with ATTACKER_NODE_ID=5 after registering its station MAC.
 
 # 4. Start the Gateway Backend (PowerShell)
-# Optional: set SECUREMESH_API_TOKEN to a long random secret; otherwise a new
-# token is printed on startup.
-# Hardware mode (reads the Node 1 gateway on its Windows COM port):
+# Hardware mode (the ESP32 firmware classifies threats; this backend only receives and displays its reports):
 $env:SECUREMESH_ROLE_PROFILE="today" # or "original" when all five boards are available
 $env:SECUREMESH_SERIAL_PORT="COM5" # Use the port shown in Device Manager
 $env:SECUREMESH_SIMULATE="0"
@@ -194,10 +193,10 @@ uvicorn backend.server:app --reload
 
 # 5. Open the Dashboard
 # Visit http://127.0.0.1:8000 in Chrome/Edge (do not open index.html via file:///)
-# Sign in using the configured token (or the token printed by the server).
-# API clients may instead send Authorization: Bearer <token>.
+# The dashboard opens directly without a gateway login.
 
 # 6. Run Tests
+pip install -r ml/requirements.txt
 python -m unittest discover -s backend/tests -v
 ```
 

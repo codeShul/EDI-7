@@ -24,13 +24,10 @@ class GatewayLivenessTests(unittest.TestCase):
             patch.object(config, "DB_PATH", str(Path(tmp) / "test.db")),
             patch.object(config, "NODE_IDS", [*legitimate, attacker]),
             patch.object(config, "LEGITIMATE_NODE_IDS", legitimate),
-            patch.object(config, "API_TOKEN", "test"),
             patch("backend.server.get_source", return_value=source),
             patch.object(source, "packets", idle_packets),
             TestClient(app) as client,
         ):
-            client.headers["Authorization"] = "Bearer test"
-
             def status():
                 return client.get("/api/status").json()
 
@@ -56,12 +53,14 @@ class GatewayLivenessTests(unittest.TestCase):
             self.assertEqual(nodes()[str(legitimate[-1])], "HEALTHY")
             self.assertEqual(nodes()[str(attacker)], "OFFLINE")
             self.assertEqual(status()["active_nodes"], 2)
-            # First observed attack traffic from a node excluded from this
-            # profile's legitimate registry triggers rogue detection/isolation.
-            post(type="TELEMETRY", src=attacker, receiver=1, rate=1)
-            self.assertEqual(nodes()[str(attacker)], "ISOLATED")
+            # The gateway displays firmware-authored detection reports; the PC
+            # must not classify or isolate the reported attacker itself.
+            post(type="ALERT", src=attacker, receiver=1, action="DETECTED", threat="ROGUE_NODE")
+            self.assertEqual(nodes()[str(attacker)], "OFFLINE")
             self.assertEqual(status()["active_nodes"], 2)
-            self.assertEqual(status()["network_status"], "UNDER_ATTACK")
+            self.assertEqual(status()["network_status"], "HEALTHY")
+            self.assertTrue(any(e["attack_type"] == "ROGUE_NODE" and e["action"] == "DETECTED"
+                                for e in client.get("/api/events").json()))
             source.connected = False
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
 

@@ -105,8 +105,8 @@ var SerialBridge = (function () {
     }
   }
 
-  /* Send one command line to the gateway (docs/integration_steps.md, Phase D:
-   * e.g. "ISOLATE_NODE_4"). Resolves false when no gateway is connected. */
+  /* Send one command line to the gateway, e.g. "ISOLATE_NODE_4".
+   * Resolves false when no gateway is connected. */
   async function send(text) {
     if (!running || !writer) return false;
     try {

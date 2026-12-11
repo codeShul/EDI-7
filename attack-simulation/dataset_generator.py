@@ -19,7 +19,7 @@ works for scripted scenarios that don't involve the autonomous Node 4.
 Two CSV formats are supported (--format):
 
   telemetry (default)  One row per TELEMETRY line, exactly the columns of
-                       docs/integration_steps.md Phase A plus the label:
+                       the telemetry fields emitted by the gateway plus label:
                        timestamp, reporter, target, rate, avg_rssi, drops, label.
                        These are the features the on-device model sees.
 
@@ -51,7 +51,7 @@ logger = logging.getLogger("DatasetGenerator")
 FORMAT_TELEMETRY = "telemetry"
 FORMAT_FEATURES = "features"
 
-# integration_steps.md Phase A columns + ground-truth label
+# Telemetry fields emitted by the gateway plus the ground-truth label.
 TELEMETRY_COLUMNS = ["timestamp", "reporter", "target", "rate", "avg_rssi", "drops", "label"]
 
 # Original schema (12 columns) used by the ML feature-engineering guide

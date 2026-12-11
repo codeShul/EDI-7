@@ -9,9 +9,9 @@ TELEMETRY / ALERT):
 - `SimulatedSource` — generates mesh traffic in the same schema, mirroring the
   firmware (one sequence counter per sender, relays re-sending at TTL-1, a
   1 s TELEMETRY summary per peer), so the backend and dashboard are fully
-  testable before hardware is attached. It can also inject the attack
-  patterns the decision engine looks for (DoS flood, replay, RSSI spoofing) so
-  detect -> isolate -> reroute can be demonstrated on demand.
+  testable before hardware is attached. It can also inject attack traffic for
+  UI exercises. The simulator does not run IDS inference; runtime attack
+  classification belongs to ESP32 firmware.
 
 `get_source()` uses the real serial link when `SECUREMESH_SIMULATE=0`
 and retries that port when the USB gateway is disconnected.

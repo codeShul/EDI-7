@@ -3,8 +3,8 @@
 Input is an `RX` line of docs/serial_json_schema.md, already normalised by
 `gateway_schema.to_packet` (`src`, `dst`, `seq`, `type`, `ttl`, `rssi`, ...). The firmware-side
 `TelemetryEngine` will eventually report window stats itself; until then this
-module computes the equivalent on the backend so the rest of the pipeline
-(decision engine, database, dashboard) works end to end.
+module computes display telemetry on the backend so the database and dashboard
+can show packet activity. It does not classify attacks.
 
 Facts about the firmware that shape the logic here (firmware/mesh_node):
 - `seq` is ONE counter per sending node, shared by every destination, so

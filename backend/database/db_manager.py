@@ -20,7 +20,7 @@ class DatabaseEngine:
         self._conn = await aiosqlite.connect(self.db_path)
         self._conn.row_factory = aiosqlite.Row
         # WAL + NORMAL keeps per-packet commits cheap so a packet flood is not
-        # throttled by fsyncs before the decision engine can see it.
+        # throttled by fsyncs before the dashboard can display it.
         await self._conn.execute("PRAGMA journal_mode=WAL")
         await self._conn.execute("PRAGMA synchronous=NORMAL")
         await self._conn.executescript(SCHEMA_PATH.read_text())
