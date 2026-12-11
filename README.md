@@ -37,16 +37,16 @@ Modern IoT mesh networks are increasingly deployed in critical infrastructure, b
 | [2] | [Placeholder Author, 2024] | Random Forest models can classify IoT attack vectors with 98% accuracy. | Models are rarely integrated with automated radio-level isolation mechanisms. |
 
 ### 2.2 Proposed Solution
-The runtime design puts attack classification on the ESP32 firmware. The PC receives firmware telemetry and detection reports, then displays them; the backend does not run an IDS model or decide to quarantine a node. In the current prototype, the normal mesh-node sketch runs an exported TinyML decision tree on registered-peer telemetry. The attacker sketch sends commanded traffic and does not run the IDS. Radio-level quarantine and distributed recovery still need implementation; dashboard topology changes alone do not enforce them.
+The runtime design puts attack classification on the ESP32 firmware. The PC receives firmware telemetry and detection reports, then displays them; the backend does not run an IDS model or decide to quarantine a node. In the current prototype, the normal mesh-node sketch runs an exported Random Forest on registered-peer and unknown-sender telemetry. The attacker sketch sends commanded traffic and does not run the IDS. Radio-level quarantine and distributed recovery still need implementation; dashboard topology changes alone do not enforce them.
 
 ### 2.3 Technical Approach
 - **Mesh Protocol**: ESP-NOW (for offline, router-less, ultra-low latency MAC-to-MAC communication).
-- **AI/ML Engine**: The TinyML decision tree is compiled into C++ in firmware. Python training/evaluation/export scripts are development tools only; the live backend does not load or infer with a Python model.
+- **AI/ML Engine**: The Random Forest is compiled into C++ in firmware. Python training/evaluation/export scripts are development tools only; the live backend does not load or infer with a Python model.
 - **Gateway Link**: USB WebSerial API (passively bridges mesh telemetry to the dashboard without acting as a master node).
 - **Visualization**: HTML5/Vanilla JS with SVG canvas for 60fps topology rendering.
 
 ### 2.4 Feasibility
-- **Technical:** A small decision tree is exported as C++ and compiled into the ESP32 firmware alongside the ESP-NOW networking stack.
+- **Technical:** A Random Forest is exported as C++ and compiled into the ESP32 firmware alongside the ESP-NOW networking stack.
 - **Economic:** Highly affordable; the entire hardware footprint costs under $30.
 - **Operational:** ESP-NOW communication and firmware classification run without the PC or a Wi-Fi router. With the PC off, the browser display and manual USB attacker controls are unavailable; the node network keeps operating.
 - **Schedule:** Divided into concrete, iterative phases ensuring steady progress from basic P2P links to full TinyML integration.
@@ -107,13 +107,13 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 | Module | Function | Interacts With |
 |---|---|---|
 | **Layer 1: Autonomous Mesh Nodes** | Physical ESP-NOW communication & local telemetry calculation. | Layer 2 |
-| **Layer 2: On-Device TinyML IDS** | Embedded C++ Decision Tree running inside *every* node to classify attacks and execute isolation locally. | Layer 1 |
+| **Layer 2: On-Device TinyML IDS** | Embedded C++ Random Forest running on normal nodes to classify observed traffic. | Layer 1 |
 | **Layer 3: Gateway Bridge & Dashboard** | A single node passively bridges the network state via WebSerial to an HTML5 Dashboard for visual monitoring. | Layer 1 |
 
 ### 6.3 Data Flow
 1. **Nodes** exchange `network_packet` frames over the radio.
 2. **Local Telemetry Engine** inside each receiving node calculates the RSSI, Packet Rate, and Sequence Continuity.
-3. **Local ML Engine** (Decision Tree) evaluates the telemetry. If an attack is detected, the node independently drops the peer.
+3. **Local ML Engine** (Random Forest) evaluates the telemetry and reports detections locally.
 4. **Gateway Node** passively overhears the traffic and formats it as JSON telemetry.
 5. **Dashboard** reads the JSON via USB WebSerial to visually animate the 10-link topology and network health.
 
@@ -140,7 +140,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 | Technology | Purpose |
 |---|---|
 | **ESP-NOW (C++)** | Protocol for ultra-low latency, routerless IoT communication. |
-| **Python / scikit-learn** | Offline training and exporting the compact C++ decision tree; not used by the live dashboard backend. |
+| **Python / scikit-learn** | Offline training and exporting C++ models; not used by the live dashboard backend. |
 | **HTML5 WebSerial API** | Bridging physical hardware directly to the browser UI without a server. |
 
 ### 8.3 Tools
@@ -154,7 +154,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 
 ```text
 EDI/
-├── firmware/           # ESP32 mesh node firmware, common headers, TinyMLModel.h, & hardware tests
+├── firmware/           # ESP32 mesh node firmware, common model headers and hardware tests
 ├── attack-simulation/  # Profile-selectable attacker firmware, scenarios, & dataset generator
 ├── backend/            # Display API, serial ingest, SQLite DB, topology view, & unit tests
 ├── ml/                 # Dataset generator, scikit-learn training/eval scripts, & C++ TinyML exporter
@@ -175,7 +175,7 @@ pip install -r backend/requirements.txt
 # 2. Optional offline model development (not needed to run the display)
 pip install -r ml/requirements.txt
 python -m ml.training.train_models
-python -m ml.inference.model_export_c
+python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --output firmware/common/ForestModel.h
 
 # 3. Flash ESP32 Firmware (Arduino IDE)
 # - Select ESP32 Dev Module and flash firmware/mesh_node/mesh_node.ino to each normal board. Its registered station MAC selects its ID.
@@ -217,8 +217,8 @@ Private — Academic Project
 
 ### Firmware model training
 
-The ESP32 runs the decision tree in `firmware/common/TinyMLModel.h` without a PC
-model. The C++ branches and thresholds are exported from the trained tree. The
+The ESP32 runs the Random Forest in `firmware/common/ForestModel.h` without a PC
+model. The arrays and thresholds are exported from trained trees. The
 current training data is synthetic, and its scores measure synthetic samples.
 Evaluate a replacement using separately collected and labeled hardware traffic
 before relying on it for real attack detection.
@@ -228,7 +228,7 @@ To reproduce the bundled model, regenerate the dataset before training:
 ```powershell
 python -m ml.training.generate_dataset
 python -m ml.training.train_models
-python -m ml.inference.model_export_c
+python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --output firmware/common/ForestModel.h
 ```
 
 Recompile and flash each normal node after changing the header. Unknown-sender
@@ -237,14 +237,3 @@ for features without a trusted baseline. Alerts are printed locally, so a
 non-gateway node's alert needs a reporting mechanism before it can reach the
 PC through Node 1. Firmware-wide quarantine and authenticated commands remain
 outside the current implementation.
-
-
-The optional Random Forest exporter can generate a standalone C++ header for
-evaluation. First regenerate the synthetic dataset and train the candidates
-using the commands above, then run:
-
-```powershell
-python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --output firmware/common/ForestModel.h
-```
-
-This export does not select the forest in the normal-node firmware.

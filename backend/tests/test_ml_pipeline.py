@@ -24,18 +24,18 @@ from ml.training.train_models import train_and_evaluate
 
 
 class TestMLPipeline(unittest.TestCase):
-    def test_firmware_tree_classifies_unregistered_windows(self):
+    def test_firmware_forest_classifies_unregistered_windows(self):
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("C++ compiler unavailable")
         root = Path(__file__).resolve().parents[2]
         source = """
-#include "firmware/common/TinyMLModel.h"
+#include "firmware/common/FirmwareIDS.h"
 int main() {
     float confidence = 0;
-    if (tinyml_predict_with_conf(3, 0.1f, 0, 0, 0, 0, &confidence) != TINYML_ROGUE_NODE) return 1;
-    if (tinyml_predict_with_conf(50, 50.0f/30, 0, 0, 0, 0, &confidence) != TINYML_DOS) return 2;
-    if (tinyml_predict_with_conf(10, 10.0f/30, 5, 0, 0, 0, &confidence) != TINYML_REPLAY) return 3;
+    if (firmware_predict_with_conf(3, 0.1f, 0, 0, 0, 0, &confidence) != TINYML_ROGUE_NODE) return 1;
+    if (firmware_predict_with_conf(50, 50.0f/30, 0, 0, 0, 0, &confidence) != TINYML_DOS) return 2;
+    if (firmware_predict_with_conf(10, 10.0f/30, 5, 0, 0, 0, &confidence) != TINYML_REPLAY) return 3;
     return 0;
 }
 """

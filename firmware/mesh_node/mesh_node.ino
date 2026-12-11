@@ -6,7 +6,7 @@
 #include "UnregisteredWindow.h"
 #include "../common/MeshConfig.h"
 #include "../common/TelemetryEngine.h"
-#include "../common/TinyMLModel.h"
+#include "../common/FirmwareIDS.h"
 
 uint8_t node_id = 0;
 bool radio_ready = false;
@@ -132,7 +132,7 @@ void process_unregistered_windows() {
         float confidence = 0.0f;
         // Unknown senders have no trusted baseline. Use the cold-start limit
         // from the registered-peer path until a trustworthy baseline exists.
-        int threat = tinyml_predict_with_conf(snapshot.packets, snapshot.packets / 30.0f,
+        int threat = firmware_predict_with_conf(snapshot.packets, snapshot.packets / 30.0f,
                                                snapshot.duplicates, 0.0f, 0.0f, 0.0f,
                                                &confidence);
         if (threat != TINYML_NORMAL && confidence >= 0.70f) {
@@ -336,7 +336,7 @@ void loop() {
                     : 0.0f;
 
                 float ml_conf = 0.0f;
-                int threat_cls = tinyml_predict_with_conf(
+                int threat_cls = firmware_predict_with_conf(
                     (float)rate,
                     rate_ratio,
                     (float)duplicates,
