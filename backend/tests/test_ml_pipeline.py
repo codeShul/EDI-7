@@ -12,6 +12,12 @@ from fastapi.testclient import TestClient
 import backend.config as cfg
 from backend.decision_engine.decision_rules import DecisionEngine
 from ml.inference.ids_engine import MLIDSEngine
+from ml.inference.forest_export_c import export_forest
+from sklearn.ensemble import RandomForestClassifier
+from ml.training.generate_dataset import FEATURE_NAMES
+import joblib
+import pandas as pd
+import numpy as np
 from ml.inference.model_export_c import export_to_cpp, _emit_tree_node
 from ml.training.generate_dataset import CLASSES, generate_dataset
 from ml.training.train_models import train_and_evaluate
@@ -39,6 +45,48 @@ int main() {
             test_source.write_text(source, encoding="utf-8")
             subprocess.run([compiler, "-I", str(root), str(test_source), "-o", str(executable)], check=True)
             subprocess.run([str(executable)], check=True)
+
+    def test_forest_cpp_matches_python_probabilities(self):
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("C++ compiler unavailable")
+        from ml.inference.model_export_c import CLASS_TO_ENUM
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = pd.read_csv(generate_dataset(root / "data.csv", samples_per_class=50, seed=3))
+            model = RandomForestClassifier(n_estimators=5, max_depth=5, random_state=42)
+            model.fit(data[FEATURE_NAMES], data["label"])
+            model_path = root / "forest.joblib"
+            joblib.dump({"model": model, "feature_names": FEATURE_NAMES}, model_path)
+            export_forest(model_path, root / "ForestModel.h")
+            source = root / "check.cpp"
+            source.write_text(r"""
+#include <iostream>
+#include <iomanip>
+#include "ForestModel.h"
+int main() {
+    float features[6];
+    while (std::cin >> features[0] >> features[1] >> features[2] >> features[3] >> features[4] >> features[5]) {
+        float confidence;
+        int label = forest_predict(features, &confidence);
+        std::cout << label << " " << std::setprecision(9) << confidence << "\n";
+    }
+}
+""", encoding="utf-8")
+            executable = root / "check.exe"
+            subprocess.run([compiler, str(source), "-o", str(executable)], check=True)
+            features = data[FEATURE_NAMES].sample(n=200, random_state=9).astype(np.float32)
+            input_text = features.to_csv(index=False, header=False, sep=" ")
+            result = subprocess.run([str(executable)], input=input_text, text=True,
+                                    capture_output=True, check=True)
+            cpp_rows = [line.split() for line in result.stdout.splitlines()]
+            expected_probs = model.predict_proba(features)
+            self.assertEqual(len(cpp_rows), len(features))
+            for row, probs in zip(cpp_rows, expected_probs):
+                best = int(np.argmax(probs))
+                self.assertEqual(int(row[0]), CLASS_TO_ENUM[str(model.classes_[best])][1])
+                self.assertAlmostEqual(float(row[1]), float(probs[best]), places=6)
 
     def test_export_rejects_unknown_class(self):
         from types import SimpleNamespace

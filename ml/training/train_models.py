@@ -3,6 +3,7 @@
 Saves:
   - ml/models/ids_model.joblib      (best backend classifier + metadata)
   - ml/models/tinyml_tree.joblib    (pruned DecisionTree for C++ ESP32 export)
+  - ml/models/random_forest.joblib  (Random Forest for optional C++ export)
   - ml/models/metrics.json          (5-fold CV, test metrics, latency)
 """
 from __future__ import annotations
@@ -113,6 +114,14 @@ def train_and_evaluate(dataset_path: Path = DEFAULT_OUTPUT, models_dir: Path = M
         "classes": list(fitted["decision_tree"].classes_),
     }
     joblib.dump(dt_bundle, models_dir / "tinyml_tree.joblib")
+
+    forest_bundle = {
+        "model": fitted["random_forest"],
+        "model_name": "random_forest",
+        "feature_names": FEATURE_NAMES,
+        "classes": list(fitted["random_forest"].classes_),
+    }
+    joblib.dump(forest_bundle, models_dir / "random_forest.joblib")
 
     report = {
         "dataset": str(dataset_path),

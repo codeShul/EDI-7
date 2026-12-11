@@ -237,3 +237,14 @@ for features without a trusted baseline. Alerts are printed locally, so a
 non-gateway node's alert needs a reporting mechanism before it can reach the
 PC through Node 1. Firmware-wide quarantine and authenticated commands remain
 outside the current implementation.
+
+
+The optional Random Forest exporter can generate a standalone C++ header for
+evaluation. First regenerate the synthetic dataset and train the candidates
+using the commands above, then run:
+
+```powershell
+python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --output firmware/common/ForestModel.h
+```
+
+This export does not select the forest in the normal-node firmware.
