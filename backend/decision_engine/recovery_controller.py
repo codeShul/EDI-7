@@ -12,11 +12,11 @@ import networkx as nx
 
 
 class RecoveryController:
-    def __init__(self, node_ids: list[int]):
+    def __init__(self, node_ids: list[int], legitimate_node_ids: list[int] | None = None):
         self._base_graph = nx.Graph()
         self._base_graph.add_nodes_from(node_ids)
-        # ONLY Nodes 1, 2, and 3 are in the actual mesh network!
-        mesh_members = [n for n in node_ids if n in (1, 2, 3)]
+        mesh_members = legitimate_node_ids if legitimate_node_ids is not None else node_ids
+        mesh_members = [n for n in mesh_members if n in node_ids]
         for i in range(len(mesh_members)):
             for j in range(i + 1, len(mesh_members)):
                 self._base_graph.add_edge(mesh_members[i], mesh_members[j])

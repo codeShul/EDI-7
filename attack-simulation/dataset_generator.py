@@ -74,8 +74,12 @@ CSV_COLUMNS = FEATURE_COLUMNS  # backwards-compatible name
 # Authorized nodes in the mesh
 AUTHORIZED_NODES = {1, 2, 3, 4, 5, "1", "2", "3", "4", "5", "NODE_01", "NODE_02", "NODE_03", "NODE_04", "NODE_05"}
 
-GATEWAY_ID = 3     # the node whose serial port is logged (firmware/common/MeshConfig.h GATEWAY_ID)
-ATTACKER_ID = 4    # docs/attacker_node_requirements.md
+ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "today").lower()
+if ROLE_PROFILE not in ("today", "original"):
+    raise ValueError("SECUREMESH_ROLE_PROFILE must be 'today' or 'original'")
+GATEWAY_ID = 1
+ATTACKER_ID = 3 if ROLE_PROFILE == "today" else 5
+LEGITIMATE_NODES = (1, 2) if ROLE_PROFILE == "today" else (1, 2, 3, 4)
 
 LABEL_MAP = {
     "DOS": "DoS",

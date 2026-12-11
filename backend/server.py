@@ -293,14 +293,14 @@ async def lifespan(app: FastAPI):
     await app.state.db.register_nodes(config.NODE_IDS)
 
     ml_engine = MLIDSEngine.try_load(config.ML_MODEL_PATH) if config.ML_IDS_ENABLED else None
-    app.state.recovery = RecoveryController(config.NODE_IDS)
+    app.state.recovery = RecoveryController(config.NODE_IDS, config.LEGITIMATE_NODE_IDS)
     for node in await app.state.db.get_nodes():
         if node["status"] == "ISOLATED":
             app.state.recovery.isolate(int(node["node_id"]))
     app.state.decision_engine = DecisionEngine(
         dos_threshold=config.DOS_PACKET_RATE_THRESHOLD,
         rssi_jump_dbm=config.RSSI_SPOOF_JUMP_DBM,
-        known_nodes=set(config.NODE_IDS),
+        known_nodes=set(config.LEGITIMATE_NODE_IDS),
         replay_dup_threshold=config.REPLAY_DUPLICATE_THRESHOLD,
         initial_ttl=config.INITIAL_TTL,
         adaptive_dos=config.DOS_RATE_ADAPTIVE,

@@ -2,7 +2,11 @@
 #include <WiFi.h>
 #include <esp_now.h>
 // Re-declare the struct and MACs here to avoid Arduino IDE relative path issues across top-level folders
-#define NODE_ID 4
+// Select 3 for today's two-normal-node test, or 5 for the original project.
+#ifndef ATTACKER_NODE_ID
+#define ATTACKER_NODE_ID CURRENT_TEST_ATTACKER_ID
+#endif
+#define NODE_ID ATTACKER_NODE_ID
 
 // Packed 26-byte wire format matching firmware/common/MeshConfig.h
 #pragma pack(push, 1)
@@ -32,9 +36,9 @@ const uint8_t mesh_macs[6][6] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
     {0x68, 0x09, 0x47, 0x86, 0x31, 0xD0}, // 1
     {0x1C, 0xC3, 0xAB, 0xB3, 0xC4, 0xA8}, // 2
-    {0x8C, 0x94, 0xDF, 0x7C, 0xCC, 0x84}, // 3 (Gateway)
+    {0x8C, 0x94, 0xDF, 0x7C, 0xCC, 0x84}, // 3
     {0x70, 0x4B, 0xCA, 0x46, 0x79, 0xF4}, // 4 (Attacker)
-    {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+    {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF} // 5 (original attacker MAC TBD)
 };
 
 enum AttackMode {
@@ -119,8 +123,9 @@ void setup() {
         return;
     }
 
-    // Register Nodes 1, 2, 3 as peers
-    for (int i = 1; i <= 3; i++) {
+    // Register known mesh radios. Node 5 remains unavailable until its MAC is set.
+    for (int i = 1; i <= 4; i++) {
+        if (i == NODE_ID || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue;
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);
         peerInfo.channel = 0;  
@@ -128,8 +133,7 @@ void setup() {
         esp_now_add_peer(&peerInfo);
     }
 
-    // Always target Node 3 (the Gateway) so the PC dashboard can actually receive and display the attack traffic!
-    attackTarget = 3;
+    attackTarget = GATEWAY_ID;
     
     modeStartTimeMs = millis();
     Serial.println("{\"type\":\"INIT\",\"status\":\"Attacker Autonomous Mode Ready\"}");

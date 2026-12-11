@@ -9,8 +9,21 @@ from pathlib import Path
 
 API_TOKEN = os.getenv("SECUREMESH_API_TOKEN", "")
 
-NODE_COUNT = int(os.getenv("SECUREMESH_NODE_COUNT", "5"))
-NODE_IDS = list(range(1, NODE_COUNT + 1))
+# Profile "today": nodes 1-2 are legitimate and node 3 attacks.
+# Profile "original": nodes 1-4 are legitimate and node 5 attacks.
+ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "today").lower()
+if ROLE_PROFILE == "today":
+    GATEWAY_ID = 1
+    LEGITIMATE_NODE_IDS = [1, 2]
+    ATTACKER_ID = 3
+elif ROLE_PROFILE == "original":
+    GATEWAY_ID = 1
+    LEGITIMATE_NODE_IDS = [1, 2, 3, 4]
+    ATTACKER_ID = 5
+else:
+    raise ValueError("SECUREMESH_ROLE_PROFILE must be 'today' or 'original'")
+NODE_IDS = [*LEGITIMATE_NODE_IDS, ATTACKER_ID]
+NODE_COUNT = len(NODE_IDS)
 
 SIMULATE = os.getenv("SECUREMESH_SIMULATE", "1") != "0"
 SERIAL_PORT = os.getenv("SECUREMESH_SERIAL_PORT", "COM9")

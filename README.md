@@ -178,12 +178,15 @@ python -m ml.inference.model_export_c
 
 # 3. Flash ESP32 Firmware (Arduino IDE)
 # - Select ESP32 Dev Module and flash firmware/mesh_node/mesh_node.ino to each normal board. Its registered station MAC selects its ID.
-# - Flash attack-simulation/esp32_attacker/esp32_attacker.ino to Node 4
+# - Choose one role profile for backend/tools with SECUREMESH_ROLE_PROFILE (today or original).
+# - Today: Nodes 1-2 legitimate, Node 1 gateway, Node 3 attacker. Compile attacker sketch with ATTACKER_NODE_ID=3.
+# - Original: Nodes 1-4 legitimate, Node 1 gateway, Node 5 attacker. Compile with ATTACKER_NODE_ID=5 after registering its station MAC.
 
 # 4. Start the Gateway Backend (PowerShell)
 # Optional: set SECUREMESH_API_TOKEN to a long random secret; otherwise a new
 # token is printed on startup.
 # Hardware mode (reads the Node 1 gateway on its Windows COM port):
+$env:SECUREMESH_ROLE_PROFILE="today" # or "original" when all five boards are available
 $env:SECUREMESH_SERIAL_PORT="COM5" # Use the port shown in Device Manager
 $env:SECUREMESH_SIMULATE="0"
 uvicorn backend.server:app --reload

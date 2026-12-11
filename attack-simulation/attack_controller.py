@@ -45,7 +45,7 @@ VALID_MODES = ["NORMAL", *ATTACK_MODES, "IDLE"]
 # The gateway (Node 3, docs/integration_steps.md) is the only node whose serial
 # port is logged, and it only hears frames addressed to it, so attacks are
 # aimed at it by default.
-GATEWAY_ID = 3
+GATEWAY_ID = 1
 
 logger = logging.getLogger("AttackController")
 

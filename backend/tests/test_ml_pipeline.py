@@ -65,10 +65,12 @@ class TestMLPipeline(unittest.TestCase):
                             "action": "LOG_ONLY", "threat": "DOS"})
                 self.assertNotIn(2, client.get("/api/topology").json()["isolated"])
                 self.assertTrue(any(e["action"] == "LOG_ONLY" for e in client.get("/api/events").json()))
-                self.assertEqual(client.post("/api/control/isolate", json={"node_id": 4}).status_code, 200)
+                # Today profile has legitimate nodes 1-2; isolate Node 2 for
+                # restart persistence rather than addressing the other profile's attacker.
+                self.assertEqual(client.post("/api/control/isolate", json={"node_id": 2}).status_code, 200)
             with TestClient(app) as client:
                 client.headers["Authorization"] = "Bearer test-token"
-                self.assertIn(4, client.get("/api/topology").json()["isolated"])
+                self.assertIn(2, client.get("/api/topology").json()["isolated"])
                 self.assertTrue(any(e["event_type"] == "SPOOFING_DETECTED" for e in client.get("/api/events").json()))
 
     def test_ml_engine_loads_trained_model_and_classifies_all_classes(self) -> None:

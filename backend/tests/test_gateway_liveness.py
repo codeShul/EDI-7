@@ -12,7 +12,7 @@ from backend.telemetry.serial_reader import SerialSource
 
 
 class GatewayLivenessTests(unittest.TestCase):
-    def test_usb_state_and_observed_peers(self):
+    def _exercise_profile(self, legitimate, attacker):
         source = SerialSource("TEST", 115200)
 
         async def idle_packets():
@@ -22,6 +22,8 @@ class GatewayLivenessTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.object(config, "DB_PATH", str(Path(tmp) / "test.db")),
+            patch.object(config, "NODE_IDS", [*legitimate, attacker]),
+            patch.object(config, "LEGITIMATE_NODE_IDS", legitimate),
             patch.object(config, "API_TOKEN", "test"),
             patch("backend.server.get_source", return_value=source),
             patch.object(source, "packets", idle_packets),
@@ -41,20 +43,30 @@ class GatewayLivenessTests(unittest.TestCase):
             self.assertTrue(all(n["last_seen"] is None for n in client.get("/api/nodes").json()))
             self.assertFalse(status()["serial_connected"])
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
+            self.assertEqual(status()["total_nodes"], len(legitimate) + 1)
+            self.assertEqual(status()["total_links"], len(legitimate) * (len(legitimate) - 1) // 2)
             source.connected = True
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
-            post(type="TX", src=1, dst=3, hop=2, delivery="FAIL")
+            post(type="TX", src=1, dst=legitimate[-1], hop=legitimate[-1], delivery="FAIL")
             self.assertEqual(status()["active_nodes"], 1)
             self.assertEqual(nodes()["2"], "OFFLINE")
             post(type="RX", src=2, dst=1, receiver=1, action="SPOOF_FLAGGED")
             self.assertEqual(nodes()["2"], "OFFLINE")
-            post(type="TX", src=1, dst=3, hop=2, delivery="SUCCESS")
-            self.assertEqual(nodes()["2"], "HEALTHY")
-            self.assertEqual(nodes()["3"], "OFFLINE")
-            post(type="TELEMETRY", src=3, receiver=1, rate=0)
-            self.assertEqual(nodes()["3"], "OFFLINE")
-            post(type="TELEMETRY", src=3, receiver=1, rate=1)
-            self.assertEqual(status()["active_nodes"], 3)
-            self.assertEqual(status()["network_status"], "HEALTHY")
+            post(type="TX", src=1, dst=legitimate[-1], hop=legitimate[-1], delivery="SUCCESS")
+            self.assertEqual(nodes()[str(legitimate[-1])], "HEALTHY")
+            self.assertEqual(nodes()[str(attacker)], "OFFLINE")
+            self.assertEqual(status()["active_nodes"], 2)
+            # First observed attack traffic from a node excluded from this
+            # profile's legitimate registry triggers rogue detection/isolation.
+            post(type="TELEMETRY", src=attacker, receiver=1, rate=1)
+            self.assertEqual(nodes()[str(attacker)], "ISOLATED")
+            self.assertEqual(status()["active_nodes"], 2)
+            self.assertEqual(status()["network_status"], "UNDER_ATTACK")
             source.connected = False
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
+
+    def test_today_profile(self):
+        self._exercise_profile([1, 2], 3)
+
+    def test_original_profile(self):
+        self._exercise_profile([1, 2, 3, 4], 5)
