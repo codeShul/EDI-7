@@ -7,12 +7,12 @@ This guide details how to integrate the hardware mesh network with the software 
 Before the AI can detect attacks, it needs a dataset of normal mesh behavior.
 
 1.  **Hardware Setup:**
-    *   Flash `firmware/mesh_node/mesh_node.ino` to Nodes 1, 2, and 3 (ensure `NODE_ID` is set correctly in `MeshConfig.h` before each flash).
-    *   Power on Nodes 1 and 2 (e.g., using a battery bank or USB wall charger).
-    *   Plug Node 3 (The Gateway) into the PC via USB.
+    *   Today's profile: flash `firmware/mesh_node/mesh_node.ino` to Nodes 1 and 2. Node 1 is gateway; Node 3 runs attacker firmware.
+    *   Original profile: flash normal firmware to Nodes 1-4 and attacker firmware to Node 5.
+    *   Plug Node 1 into the PC via USB; power other boards separately.
 2.  **Data Capture Script:**
     *   The software team needs to write a simple Python script (`dataset_logger.py`) using the `pyserial` library.
-    *   The script must connect to Node 3's COM port at `115200` baud.
+    *   The script must connect to Node 1's COM port at `115200` baud.
     *   It should listen for lines starting with `{"type":"TELEMETRY"`.
     *   It should parse these JSON objects and append them as rows to a CSV file (e.g., `normal_baseline.csv`) with columns: `timestamp, reporter, target, rate, avg_rssi, drops`.
 3.  **Execution:**
@@ -23,9 +23,8 @@ Before the AI can detect attacks, it needs a dataset of normal mesh behavior.
 Once the normal baseline is captured, you need to capture how the telemetry changes under attack.
 
 1.  **Hardware Setup:**
-    *   Keep Nodes 1, 2, and 3 running as before.
-    *   Flash the custom attacker firmware to Node 4.
-    *   Power on Node 4.
+    *   For today's setup, keep Nodes 1-2 running and flash attacker firmware to Node 3.
+    *   For the original setup, keep Nodes 1-4 running and flash attacker firmware to Node 5.
 2.  **Execution (DoS):**
     *   Start a new CSV log (e.g., `attack_dos.csv`).
     *   Trigger the DoS flood from Node 4 targeting Node 1 or 2.

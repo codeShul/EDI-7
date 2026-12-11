@@ -1,45 +1,13 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
-// Re-declare the struct and MACs here to avoid Arduino IDE relative path issues across top-level folders
+#include "../../firmware/common/MeshConfig.h"
+// Role can be overridden for the original profile at compile time.
 // Select 3 for today's two-normal-node test, or 5 for the original project.
 #ifndef ATTACKER_NODE_ID
-#define ATTACKER_NODE_ID CURRENT_TEST_ATTACKER_ID
+#define ATTACKER_NODE_ID TODAY_ATTACKER_ID
 #endif
 #define NODE_ID ATTACKER_NODE_ID
-
-// Packed 26-byte wire format matching firmware/common/MeshConfig.h
-#pragma pack(push, 1)
-typedef struct __attribute__((packed)) network_packet {
-    uint8_t sender_id;
-    uint8_t target_id;
-    uint32_t seq_num;
-    uint8_t packet_type;
-    uint8_t ttl;
-    uint16_t checksum;
-    uint8_t dummy_payload[16];
-} network_packet;
-#pragma pack(pop)
-
-uint16_t compute_packet_checksum(const network_packet& pkt) {
-    uint32_t sum = (uint32_t)pkt.sender_id * 31U
-                 + (uint32_t)pkt.target_id * 17U
-                 + pkt.seq_num
-                 + (uint32_t)pkt.packet_type * 13U;
-    for (int i = 0; i < 16; i++) {
-        sum += (uint32_t)pkt.dummy_payload[i] * (uint32_t)(i + 1);
-    }
-    return (uint16_t)((sum ^ (sum >> 16)) & 0xFFFFU);
-}
-
-const uint8_t mesh_macs[6][6] = {
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
-    {0x68, 0x09, 0x47, 0x86, 0x31, 0xD0}, // 1
-    {0x1C, 0xC3, 0xAB, 0xB3, 0xC4, 0xA8}, // 2
-    {0x8C, 0x94, 0xDF, 0x7C, 0xCC, 0x84}, // 3
-    {0x70, 0x4B, 0xCA, 0x46, 0x79, 0xF4}, // 4 (Attacker)
-    {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF} // 5 (original attacker MAC TBD)
-};
 
 enum AttackMode {
     MODE_DOS,
@@ -123,8 +91,8 @@ void setup() {
         return;
     }
 
-    // Register known mesh radios. Node 5 remains unavailable until its MAC is set.
-    for (int i = 1; i <= 4; i++) {
+    // Register configured radios, skipping unset MAC entries and this attacker.
+    for (int i = 1; i <= MAX_NODE_ID; i++) {
         if (i == NODE_ID || mesh_macs[i][0] == 0xFF || mesh_macs[i][0] == 0x00) continue;
         esp_now_peer_info_t peerInfo = {};
         memcpy(peerInfo.peer_addr, mesh_macs[i], 6);

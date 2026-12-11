@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Telemetry logger and ground-truth dataset generator for SecureMesh AI.
 
-Reads the gateway ESP32's serial output (Node 3 running firmware/mesh_node),
+Reads the gateway ESP32's serial output (Node 1 running firmware/mesh_node),
 which prints one flat JSON object per event (docs/serial_json_schema.md):
 RX, TX, TELEMETRY and ALERT, and writes a labeled CSV.
 
@@ -599,7 +599,7 @@ class DatasetGenerator:
 
 def main():
     parser = argparse.ArgumentParser(description="Dataset Generator & Auto-Labeler")
-    parser.add_argument("--port", "-p", type=str, default=None, help="Gateway (Node 3) serial port")
+    parser.add_argument("--port", "-p", type=str, default=None, help="Gateway (Node 1) serial port")
     parser.add_argument("--baud", "-b", type=int, default=115200, help="Gateway baudrate")
     parser.add_argument("--output", "-o", type=str, default="securemesh_dataset.csv", help="Output CSV path")
     parser.add_argument("--format", "-f", choices=[FORMAT_TELEMETRY, FORMAT_FEATURES], default=FORMAT_TELEMETRY,

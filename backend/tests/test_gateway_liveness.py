@@ -12,7 +12,7 @@ from backend.telemetry.serial_reader import SerialSource
 
 
 class GatewayLivenessTests(unittest.TestCase):
-    def _exercise_profile(self, legitimate, attacker):
+    def _exercise_profile(self, legitimate, attacker, expected_links):
         source = SerialSource("TEST", 115200)
 
         async def idle_packets():
@@ -44,7 +44,7 @@ class GatewayLivenessTests(unittest.TestCase):
             self.assertFalse(status()["serial_connected"])
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
             self.assertEqual(status()["total_nodes"], len(legitimate) + 1)
-            self.assertEqual(status()["total_links"], len(legitimate) * (len(legitimate) - 1) // 2)
+            self.assertEqual(status()["total_links"], expected_links)
             source.connected = True
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
             post(type="TX", src=1, dst=legitimate[-1], hop=legitimate[-1], delivery="FAIL")
@@ -66,7 +66,7 @@ class GatewayLivenessTests(unittest.TestCase):
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
 
     def test_today_profile(self):
-        self._exercise_profile([1, 2], 3)
+        self._exercise_profile([1, 2], 3, 1)
 
     def test_original_profile(self):
-        self._exercise_profile([1, 2, 3, 4], 5)
+        self._exercise_profile([1, 2, 3, 4], 5, 6)

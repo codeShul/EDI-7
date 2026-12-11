@@ -155,7 +155,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 ```text
 EDI/
 ├── firmware/           # ESP32 mesh node firmware, common headers, TinyMLModel.h, & hardware tests
-├── attack-simulation/  # Autonomous Node 4 attacker firmware, scenarios, & dataset generator
+├── attack-simulation/  # Profile-selectable attacker firmware, scenarios, & dataset generator
 ├── backend/            # FastAPI server, serial ingest, SQLite DB, adaptive/ML IDS, & unit tests
 ├── ml/                 # Dataset generator, scikit-learn training/eval scripts, & C++ TinyML exporter
 ├── dashboard/          # Real-time web dashboard (SVG topology, packet inspector, incident logs)

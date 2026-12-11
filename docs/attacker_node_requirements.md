@@ -1,18 +1,19 @@
-# Attacker Node (Node 4) - Requirements & Context
+# Attacker Node Requirements & Context
 
-This document provides the necessary context and requirements for developing the firmware for **Node 4**, which will act as the designated **Attacker Node** in our SecureMesh AI network.
+The repository supports two separate setups. **Today:** Node 1 gateway, Node 2 legitimate peer, Node 3 attacker. **Original:** Node 1 gateway, Nodes 2-4 legitimate peers, Node 5 attacker.
 
 ## System Context
 
 We have a decentralized ESP32 mesh network using ESP-NOW.
-- **Node IDs:** 1, 2, 3 are normal nodes and only talk to each other (`firmware/mesh_node/mesh_node.ino` picks targets/next-hops from `random(1, 4)`, i.e. never 4). **Node 4 is not a mesh member** — it does not receive normal traffic and is not treated as trusted.
-- **Gateway:** Node 3 acts as the gateway, logging telemetry to the PC via Serial. It only sees frames addressed to it, so an attack must target Node 3 (or a node relaying through it) to be visible in the captured data at all.
+- **Gateway:** Node 1 is the gateway in both setups.
+- **Today roles:** Nodes 1 and 2 are legitimate; Node 3 is attacker. Use backend profile `today` and compile the attacker sketch with `ATTACKER_NODE_ID=3`.
+- **Original roles:** Nodes 1-4 are legitimate; Node 5 is attacker. Use backend profile `original` and compile with `ATTACKER_NODE_ID=5` after registering its station MAC.
 - **Normal Behavior:** Nodes 1-3 randomly send packets to each other at a low rate (1-5 packets per second). The `TelemetryEngine` tracks packet rate, RSSI, and dropped packets (sequence gaps).
 - **Communication:** All nodes share a common `network_packet` struct and hardcoded MAC address table (`MeshConfig.h`).
 
 ## The Goal
 
-Your goal is to write custom firmware for Node 4 (`esp32_attacker.ino`) that deliberately violates the normal network behavior to trigger the Intrusion Detection System (IDS). You will simulate four distinct types of attacks.
+The attacker sketch deliberately violates normal network behavior to exercise the IDS. Node identity and target gateway come from `firmware/common/MeshConfig.h`.
 
 ## Autonomous Operation Model
 
@@ -68,7 +69,7 @@ You need to implement functions to trigger the following attacks, likely control
 **Concept:** Pretend to be another trusted node.
 **Implementation:**
 - Modify the `pkt.sender_id` in your outgoing packet struct. Instead of setting it to `4`, set it to `1` or `2`.
-- Send the packet to Node 3 (Gateway).
+- Send the packet to Node 1 (Gateway).
 - **Expected IDS Trigger:** Node 3 will see a packet claiming to be from Node 1. However, Node 4 is physically located somewhere else, so the `avg_rssi` (signal strength) received will suddenly jump or drop significantly compared to the real Node 1's historical RSSI.
 
 ### 4. Blackhole / Selective Forwarding (Rogue Router) — superseded, see note
@@ -92,4 +93,4 @@ You need to implement functions to trigger the following attacks, likely control
 
 1.  **Firmware:** `attack-simulation/esp32_attacker/esp32_attacker.ino` implements the state machine, boot-time target selection, cycle scheduler, and all four attack payloads.
 2.  **Flash Node 4:** Open that folder as the sketch in Arduino IDE and upload it to the ESP32 designated as Node 4.
-3.  **Observe:** Power on Nodes 1-3 and the gateway first, then power on Node 4. It attacks immediately, no PC command needed. Watch the Serial Monitor on the Gateway (Node 3) — you should see the telemetry JSON reflecting the anomalous behavior (e.g., massive rate spikes, sequence errors, or RSSI shifts) within one dwell period (30s) of Node 4 powering on.
+3.  **Observe:** For today's setup, power Nodes 1 and 2, then Node 3 attacker. For the original setup, power Nodes 1-4, then Node 5 attacker. Node 1's backend serial feed should show received telemetry. The backend's isolation is currently a software model; radio quarantine is not implemented yet.
