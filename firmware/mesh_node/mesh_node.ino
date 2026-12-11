@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <esp_now.h>
 #include <math.h>
+#include "UnregisteredWindow.h"
 #include "../common/MeshConfig.h"
 #include "../common/TelemetryEngine.h"
 #include "../common/TinyMLModel.h"
@@ -43,16 +44,6 @@ unsigned long last_l2_alert_ms = 0;
 
 // Track unregistered transmitters long enough to distinguish a flood or replay
 // from an ordinary rogue-node frame. One attacker board is expected in the demo.
-struct UnregisteredWindow {
-    bool used;
-    uint8_t mac[6];
-    uint32_t started_ms;
-    uint16_t packets;
-    uint32_t last_seq;
-    uint8_t duplicates;
-    bool has_seq;
-    bool classified;
-};
 static const uint8_t UNREGISTERED_WINDOW_COUNT = 4;
 static const uint16_t UNREGISTERED_DOS_PACKET_LIMIT = 30;
 UnregisteredWindow unregistered_windows[UNREGISTERED_WINDOW_COUNT] = {};
