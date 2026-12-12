@@ -179,13 +179,13 @@ python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --
 
 # 3. Flash ESP32 Firmware (Arduino IDE)
 # - Select ESP32 Dev Module and flash firmware/mesh_node/mesh_node.ino to each normal board. Its registered station MAC selects its ID.
-# - Choose one role profile for backend/tools with SECUREMESH_ROLE_PROFILE (today or original).
-# - Today: Nodes 1-2 legitimate, Node 1 gateway, Node 3 attacker. Compile attacker sketch with ATTACKER_NODE_ID=3.
-# - Original: Nodes 1-4 legitimate, Node 1 gateway, Node 5 attacker. Compile with ATTACKER_NODE_ID=5 after registering its station MAC.
+# - Default five-board profile: Nodes 1-4 legitimate, Node 1 gateway, Node 5 attacker.
+# - Node 3's station MAC is registered in MeshConfig.h; Node 5 is intentionally unregistered.
+# - For the older three-board demo, set SECUREMESH_PROFILE_ORIGINAL=0 and compile the attacker with ATTACKER_NODE_ID=3.
 
 # 4. Start the Gateway Backend (PowerShell)
 # Hardware mode (the ESP32 firmware classifies threats; this backend only receives and displays its reports):
-$env:SECUREMESH_ROLE_PROFILE="today" # or "original" when all five boards are available
+$env:SECUREMESH_ROLE_PROFILE="original" # use "today" only for the three-board demo
 $env:SECUREMESH_SERIAL_PORT="COM5" # Use the port shown in Device Manager
 $env:SECUREMESH_SIMULATE="0"
 uvicorn backend.server:app --reload

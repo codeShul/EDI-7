@@ -72,7 +72,7 @@ FEATURE_COLUMNS = [
 ]
 CSV_COLUMNS = FEATURE_COLUMNS  # backwards-compatible name
 
-ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "today").lower()
+ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "original").lower()
 if ROLE_PROFILE not in ("today", "original"):
     raise ValueError("SECUREMESH_ROLE_PROFILE must be 'today' or 'original'")
 GATEWAY_ID = 1

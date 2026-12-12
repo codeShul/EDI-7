@@ -46,8 +46,8 @@
   </section>
 
   <section class="panel" aria-label="Hardware attacker controls">
-    <h2>Hardware attacker control <span class="hint">Node 3 stays idle until you start an attack</span></h2>
-    <p class="hint">Connect Node 3 to a second USB data port on this PC. Keep the gateway connected on COM9; choose Node 3's other serial port below.</p>
+    <h2>Hardware attacker control <span class="hint">Node 5 stays idle until you start an attack</span></h2>
+    <p class="hint">Connect Node 5 (ESP32-CAM) to a second USB data port on this PC. Connect the gateway separately; select Node 5's serial port here.</p>
     <div class="attacker-connect-row">
       <button id="btnAttackerConnect" type="button">Connect attacker USB</button>
       <span id="attackerConnection" class="badge" data-state="warn">Attacker USB disconnected</span>
@@ -66,6 +66,8 @@
       <select id="attackerTarget">
         <option value="1">N1 — gateway</option>
         <option value="2">N2 — legitimate node</option>
+        <option value="3">N3 — legitimate node</option>
+        <option value="4">N4 — legitimate node</option>
       </select>
 
       <label for="attackerDuration">Duration (seconds)</label>
@@ -78,6 +80,8 @@
       <select id="attackerSpoofId">
         <option value="2" selected>N2</option>
         <option value="1">N1</option>
+        <option value="3">N3</option>
+        <option value="4">N4</option>
       </select>
     </div>
     <div class="toolbar">

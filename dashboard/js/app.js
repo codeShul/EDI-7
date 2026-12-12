@@ -307,7 +307,7 @@
         connectionBadge.setAttribute("data-state", connected ? "good" : "warn");
         startButton.disabled = !connected;
         stopButton.disabled = !connected;
-        if (!connected) stateLabel.textContent = "Device state unknown; any selected duration still expires on Node 3";
+        if (!connected) stateLabel.textContent = "Device state unknown; any selected duration still expires on Node 5";
       },
       onState: function (state) {
         if (state.state === "RUNNING") {
@@ -357,7 +357,7 @@
       try {
         startButton.disabled = true;
         stopButton.disabled = false;
-        setAttackerMessage("Sending attack command to Node 3…");
+        setAttackerMessage("Sending attack command to Node 5…");
         await AttackerControl.start({
           mode: $("attackerMode").value,
           target: target,
@@ -365,7 +365,7 @@
           intervalMs: intervalMs,
           spoofedId: spoofedId
         });
-        setAttackerMessage("Command sent; waiting for Node 3 status…", "ok");
+        setAttackerMessage("Command sent; waiting for Node 5 status…", "ok");
       } catch (err) {
         startButton.disabled = !AttackerControl.isConnected();
         stopButton.disabled = true;
@@ -376,7 +376,7 @@
     stopButton.addEventListener("click", async function () {
       try {
         stopButton.disabled = true;
-        setAttackerMessage("Stopping Node 3 attack…");
+        setAttackerMessage("Stopping Node 5 attack…");
         await AttackerControl.stop();
       } catch (err) {
         stopButton.disabled = !AttackerControl.isConnected();

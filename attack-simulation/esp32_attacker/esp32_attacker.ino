@@ -5,9 +5,10 @@
 #include <string.h>
 #include "../../firmware/common/MeshConfig.h"
 
-// Today's attacker is Node 3. The original project can override this at build time.
+// Five-board setup uses Node 5. Define ATTACKER_NODE_ID=3 only for the older
+// three-board demo profile.
 #ifndef ATTACKER_NODE_ID
-#define ATTACKER_NODE_ID TODAY_ATTACKER_ID
+#define ATTACKER_NODE_ID PLANNED_ATTACKER_ID
 #endif
 #define NODE_ID ATTACKER_NODE_ID
 
@@ -201,7 +202,7 @@ void runSelectedAttack(uint32_t now) {
             sendAttackPacket(spoofedSenderId, attackTarget, currentSeqNum++);
             break;
         case MODE_ROGUE_NODE:
-            // Node 3 is intentionally absent from MeshConfig's trusted MAC table.
+            // Node 5 is intentionally absent from MeshConfig's trusted MAC table.
             sendAttackPacket(NODE_ID, attackTarget, currentSeqNum++);
             break;
         default:

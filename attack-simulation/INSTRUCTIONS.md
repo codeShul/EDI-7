@@ -7,7 +7,7 @@ This folder contains the complete attack orchestration and dataset generation to
 
 It generates labeled CSV datasets (DoS, Replay, Spoofing, Drop_Anomaly, Rogue Node, Blackhole) from the ESP32 mesh testbed for Member 3's ML intrusion detection pipeline.
 
-The attacker firmware boots idle and accepts one selected attack command over its own USB serial connection. In the current three-board setup, Node 1 is the gateway, Node 2 is legitimate, and Node 3 is the attacker. Connect both the gateway and attacker to separate USB data ports on the dashboard PC. The dashboard can trigger and stop an attack; it does not run an automatic cycle.
+The attacker firmware boots idle and accepts one selected attack command over its own USB serial connection. In the five-board setup, Node 1 is the gateway, Nodes 2–4 are legitimate mesh members, and Node 5 (ESP32-CAM) is the attacker. Connect the gateway and attacker to separate USB data ports on the dashboard PC. The dashboard can trigger and stop an attack; it does not run an automatic cycle.
 
 ---
 
@@ -71,14 +71,14 @@ python attack_controller.py --mock --scenario scenarios/default_scenario.json
 2. Open the `esp32_attacker` folder (`File > Open...` -> select `attack-simulation/esp32_attacker/esp32_attacker.ino`).
 3. Select your ESP32 board (`Tools > Board > ESP32 Arduino > ESP32 Dev Module`).
 4. Connect your designated attacker ESP32 via USB and select its COM port (e.g. `COM10`).
-5. Click **Upload**. For today's setup compile with `ATTACKER_NODE_ID=3`.
+5. Click **Upload**. The five-board profile uses `ATTACKER_NODE_ID=5` (the firmware default). Use `ATTACKER_NODE_ID=3` only for the older three-board demo.
 
 ### Step 2: Flash the Gateway Board
-Flash `firmware/mesh_node/mesh_node.ino` onto Node 1, configured as the gateway in `firmware/common/MeshConfig.h` (e.g. `COM9`). It prints JSON events over USB serial. Node 2 runs the normal-node firmware with its own configured identity.
+Flash `firmware/mesh_node/mesh_node.ino` onto Node 1, configured as the gateway in `firmware/common/MeshConfig.h` (e.g. `COM9`). It prints JSON events over USB serial. Nodes 2–4 run the normal-node firmware with their configured identities.
 
 > The gateway only logs frames it receives. Select Node 1 as the target when you want the attack's gateway alerts to appear in the dashboard feed.
 
-Connect Node 1 and Node 3 to separate USB data ports on the same PC. Close Arduino Serial Monitor/Plotter first. The dashboard controls the attacker; it remains idle until you select and start an attack.
+Connect Node 1 and Node 5 to separate USB data ports on the same PC. Power Nodes 2–4 so they join the mesh. Close Arduino Serial Monitor/Plotter first. The dashboard controls the attacker; it remains idle until you select and start an attack.
 
 ### Step 3: Capture a clean baseline (attacker idle)
 ```bash
@@ -87,7 +87,7 @@ python dataset_generator.py --port COM9 --baud 115200 --output baseline.csv
 Let it run for a few minutes, then stop it (Ctrl+C). Treat the resulting rows as a baseline only after confirming no attack was active.
 
 ### Step 4: Capture a selected attack
-Use the dashboard's **Connect attacker USB** button to select Node 3's other COM port, then choose an attack, target, duration, and packet interval. Start and stop the attack from the dashboard. For standalone dataset capture, `dataset_generator.py` can read the gateway stream, but labels must be recorded against the actual dashboard-triggered attack window; `--auto-cycle` does not reflect this manual schedule.
+Use the dashboard's **Connect attacker USB** button to select Node 5's other COM port, then choose an attack, target, duration, and packet interval. Start and stop the attack from the dashboard. For standalone dataset capture, `dataset_generator.py` can read the gateway stream, but labels must be recorded against the actual dashboard-triggered attack window; `--auto-cycle` does not reflect this manual schedule.
 ```bash
 python dataset_generator.py --port COM9 --baud 115200 --output attack.csv
 ```
