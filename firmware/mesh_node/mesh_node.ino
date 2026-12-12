@@ -96,7 +96,7 @@ void emit_unregistered_alert(uint8_t sender_id, uint32_t seq, int rssi, const ch
     unsigned long now_ms = millis();
     if (now_ms - last_l2_alert_ms < 250) return;
     last_l2_alert_ms = now_ms;
-    print_json("ALERT", sender_id, node_id, seq, "DATA", INITIAL_TTL, rssi,
+    print_json("ALERT", sender_id, node_id, seq, "MODEL", INITIAL_TTL, rssi,
                node_id, 0, "DETECTED", "", 0, rssi, 0, threat);
 }
 
@@ -217,14 +217,14 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
         unsigned long now_ms = millis();
         if (now_ms - last_l2_alert_ms >= 1000) {
             last_l2_alert_ms = now_ms;
-            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "DATA",
+            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "MAC_CHECK",
                        pkt.ttl, rssi, node_id, 0, "DETECTED", "", 0, rssi, 0, "SPOOFING");
         }
     }
 
     if (mac_mismatch) return;
     portENTER_CRITICAL(&telemetry_lock);
-    update_telemetry(pkt.sender_id, pkt.seq_num, rssi);
+    update_telemetry(pkt.sender_id, pkt.seq_num, rssi, is_direct);
     portEXIT_CRITICAL(&telemetry_lock);
 
     bool is_final = (pkt.target_id == node_id);
@@ -314,11 +314,15 @@ void loop() {
             auto& peer = telemetry_table[i];
             uint32_t rate = peer.packets_received;
             int32_t rssi_sum = peer.rssi_sum;
+            uint32_t direct_packets = peer.direct_packets;
+            int32_t direct_rssi_sum = peer.direct_rssi_sum;
             uint32_t drops = peer.dropped_packets;
             uint32_t duplicates = peer.duplicate_count;
             uint32_t window_drops = peer.window_drops;
             peer.packets_received = 0;
             peer.rssi_sum = 0;
+            peer.direct_packets = 0;
+            peer.direct_rssi_sum = 0;
             peer.duplicate_count = 0;
             peer.window_drops = 0;
             portEXIT_CRITICAL(&telemetry_lock);
@@ -331,8 +335,9 @@ void loop() {
                     ? 30.0f
                     : fmaxf(10.0f, peer.rate_ema * 3.0f);
                 float rate_ratio = (float)rate / active_limit;
-                float rssi_delta = (peer.baseline_samples > 0)
-                    ? fabsf(avg_rssi_f - peer.rssi_ema)
+                float direct_rssi = direct_packets ? (float)direct_rssi_sum / direct_packets : 0.0f;
+                float rssi_delta = (direct_packets && peer.rssi_baseline_samples > 0)
+                    ? fabsf(direct_rssi - peer.rssi_ema)
                     : 0.0f;
 
                 float ml_conf = 0.0f;
@@ -347,17 +352,21 @@ void loop() {
                 );
 
                 if (threat_cls != TINYML_NORMAL && ml_conf >= 0.70f) {
-                    print_json("ALERT", i, node_id, 0, "",
+                    print_json("ALERT", i, node_id, 0, "MODEL",
                                0, avg_rssi, node_id, 0, "DETECTED", "", rate, avg_rssi, drops, tinyml_threat_name(threat_cls));
                 } else {
                     if (peer.baseline_samples == 0) {
                         peer.rate_ema = (float)rate;
-                        peer.rssi_ema = avg_rssi_f;
                     } else {
                         peer.rate_ema = 0.85f * peer.rate_ema + 0.15f * (float)rate;
-                        peer.rssi_ema = 0.70f * peer.rssi_ema + 0.30f * avg_rssi_f;
                     }
                     if (peer.baseline_samples < UINT16_MAX) peer.baseline_samples++;
+                    if (direct_packets) {
+                        peer.rssi_ema = peer.rssi_baseline_samples == 0
+                            ? direct_rssi
+                            : 0.70f * peer.rssi_ema + 0.30f * direct_rssi;
+                        if (peer.rssi_baseline_samples < UINT16_MAX) peer.rssi_baseline_samples++;
+                    }
                 }
 
             }

@@ -42,6 +42,12 @@ class GatewayLivenessTests(unittest.TestCase):
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
             self.assertEqual(status()["total_nodes"], len(legitimate) + 1)
             self.assertEqual(status()["total_links"], expected_links)
+            topology = client.get("/api/topology").json()
+            self.assertEqual(topology["mesh_nodes"], legitimate)
+            mesh_links = [link for link in topology["links"]
+                          if link["source"] in legitimate and link["destination"] in legitimate]
+            self.assertEqual(len(mesh_links), expected_links)
+            self.assertTrue(all(link["status"] == "ACTIVE" for link in mesh_links))
             source.connected = True
             self.assertEqual(status()["network_status"], "WAITING_FOR_GATEWAY")
             post(type="TX", src=1, dst=legitimate[-1], hop=legitimate[-1], delivery="FAIL")

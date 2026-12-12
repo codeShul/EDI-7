@@ -30,12 +30,15 @@ var Logs = (function () {
         return [{ time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: "INVESTIGATE",
           message: e.detail || "Spoofed identity detected; attacker is not verified" }];
       case "ATTACK_DETECTED":
-        return [
-          { time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: "ISOLATE",
-            message: "[" + e.attack_type + "] " + (e.detail || "Attack detected") + " (confidence " + pct(e.confidence) + ")" },
-          { time: t, level: "HEAL", source: "Gateway", category: "healing", action: "Model updated",
-            message: "Node " + e.node_id + " isolated in gateway model" + (links ? "; " + links : "") }
+        var entries = [
+          { time: t, level: "CRIT", source: nodeName(e.node_id), category: "security", action: e.action || "DETECTED",
+            message: "[" + e.attack_type + "] " + (e.detail || "Attack detected") + " (confidence " + pct(e.confidence) + ")" }
         ];
+        if (e.action === "ISOLATE" || e.action === "ISOLATED") {
+          entries.push({ time: t, level: "HEAL", source: "Gateway", category: "healing", action: "Model updated",
+            message: "Node " + e.node_id + " isolated in gateway model" + (links ? "; " + links : "") });
+        }
+        return entries;
       case "MANUAL_ISOLATE":
         return [{ time: t, level: "INFO", source: "Operator", category: "healing", action: "ISOLATE",
           message: "Node " + e.node_id + " isolated manually" + (links ? "; " + links : "") }];
