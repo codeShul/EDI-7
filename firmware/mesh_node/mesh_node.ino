@@ -96,7 +96,7 @@ void emit_unregistered_alert(uint8_t sender_id, uint32_t seq, int rssi, const ch
     unsigned long now_ms = millis();
     if (now_ms - last_l2_alert_ms < 250) return;
     last_l2_alert_ms = now_ms;
-    print_json("ALERT", sender_id, node_id, seq, "DATA", INITIAL_TTL, rssi,
+    print_json("ALERT", sender_id, node_id, seq, "MODEL", INITIAL_TTL, rssi,
                node_id, 0, "DETECTED", "", 0, rssi, 0, threat);
 }
 
@@ -217,7 +217,7 @@ void OnDataRecv(const uint8_t * mac_addr, const uint8_t *incomingData, int len) 
         unsigned long now_ms = millis();
         if (now_ms - last_l2_alert_ms >= 1000) {
             last_l2_alert_ms = now_ms;
-            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "DATA",
+            print_json("ALERT", pkt.sender_id, node_id, pkt.seq_num, "MAC_CHECK",
                        pkt.ttl, rssi, node_id, 0, "DETECTED", "", 0, rssi, 0, "SPOOFING");
         }
     }
@@ -352,7 +352,7 @@ void loop() {
                 );
 
                 if (threat_cls != TINYML_NORMAL && ml_conf >= 0.70f) {
-                    print_json("ALERT", i, node_id, 0, "",
+                    print_json("ALERT", i, node_id, 0, "MODEL",
                                0, avg_rssi, node_id, 0, "DETECTED", "", rate, avg_rssi, drops, tinyml_threat_name(threat_cls));
                 } else {
                     if (peer.baseline_samples == 0) {

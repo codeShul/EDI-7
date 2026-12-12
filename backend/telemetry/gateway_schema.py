@@ -107,4 +107,5 @@ def to_alert(msg: dict) -> Optional[dict]:
         "detected_by": _int(msg.get("detected_by", msg.get("receiver"))),
         "threat": (_text(msg.get("threat")) or "UNKNOWN").upper(),
         "action": _text(msg.get("action")) or "ISOLATED",
+        "detector": _text(msg.get("pkt_type")),
     }

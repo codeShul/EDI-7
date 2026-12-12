@@ -287,6 +287,13 @@ int main() {
             self.assertEqual(r.status_code, 200)
             events = client.get("/api/events?limit=10").json()
             self.assertTrue(any(e["attack_type"] == "DOS" and e["action"] == "DETECTED" for e in events))
+            r = client.post("/api/telemetry", json={
+                "type": "ALERT", "src": 2, "receiver": 1,
+                "action": "DETECTED", "threat": "SPOOFING", "pkt_type": "MAC_CHECK",
+            })
+            self.assertEqual(r.status_code, 200)
+            events = client.get("/api/events?limit=10").json()
+            self.assertTrue(any("(MAC_CHECK)" in (e["detail"] or "") for e in events))
             topo = client.get("/api/topology").json()
             self.assertNotIn(4, topo["isolated"])
 

@@ -177,7 +177,8 @@ async def handle_alert(app: FastAPI, alert: dict) -> dict:
     await record_event(
         app, "ATTACK_DETECTED", alert["attacker"], attack_type=alert["threat"],
         action=action, status="OPEN",
-        detail=f"Reported by firmware on {who}; PC did not make a detection decision",
+        detail=f"Reported by firmware on {who}"
+               + (f" ({alert['detector']})" if alert.get("detector") in ("MODEL", "MAC_CHECK") else ""),
     )
 
     # Reflect an explicit firmware quarantine report without inferring or
