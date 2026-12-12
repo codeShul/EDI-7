@@ -43,7 +43,7 @@ uint8_t last_sent_ttl = 0;
 unsigned long last_l2_alert_ms = 0;
 
 // Track unregistered transmitters long enough to distinguish a flood or replay
-// from an ordinary rogue-node frame. One attacker board is expected in the demo.
+// from an ordinary unknown-sender frame using bounded per-MAC windows.
 static const uint8_t UNREGISTERED_WINDOW_COUNT = 4;
 UnregisteredWindow unregistered_windows[UNREGISTERED_WINDOW_COUNT] = {};
 

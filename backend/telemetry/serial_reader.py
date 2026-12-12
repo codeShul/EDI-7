@@ -66,7 +66,7 @@ class SimulatedSource(TelemetrySource):
         self._seq: dict[int, int] = {}                     # one counter per sending node
         self._rssi: dict[tuple[int, int], float] = {}      # per radio link
         self._isolated: set[int] = set()
-        self._dos: dict[int, int] = {}                     # attacker -> victim, flooding until reset
+        self._dos_flows: dict[int, int] = {}               # simulated source -> victim
         self._pending: deque[dict] = deque()               # paced attack frames
         self._out: deque[dict] = deque()                   # frames to send back to back
         self._rx_log: deque[tuple[float, int, int, int]] = deque()   # (t, peer, reporter, rssi)
@@ -142,15 +142,16 @@ class SimulatedSource(TelemetrySource):
 
     # ---- attack injection -----------------------------------------------------
     def start_attack(self, attack: str, node: int) -> str:
-        # Exclude Node 5 (offline) and the attacker itself
-        peers = [n for n in self.node_ids if n != node and n != 5 and n not in self._isolated]
+        # PC-only simulation: treat the selected node as the simulated source.
+        # This generates dashboard traffic only; it does not use ESP-NOW.
+        peers = [n for n in self.node_ids if n != node and n not in self._isolated]
         if not peers:
             raise ValueError("No reachable peers to attack")
         peer = random.choice(peers)
 
         if attack == "DOS":
-            self._dos[node] = peer
-            return f"DoS flood from N{node} towards N{peer}"
+            self._dos_flows[node] = peer
+            return f"simulated DoS traffic from N{node} towards N{peer}"
 
         if attack == "REPLAY":
             frame = self._new_frame(node, peer, "DATA")
@@ -158,7 +159,7 @@ class SimulatedSource(TelemetrySource):
             self._pending.append(message)
             for _ in range(4):
                 self._pending.append(dict(message))  # exact copies: same sequence number and TTL
-            return f"Replay of frame #{frame['seq']} from N{node} to N{peer}"
+            return f"simulated replay of frame #{frame['seq']} from N{node} to N{peer}"
 
         if attack == "SPOOFING":
             baseline = self._rx(self._new_frame(node, peer, "DATA"), peer, "CONSUMED",
@@ -168,12 +169,12 @@ class SimulatedSource(TelemetrySource):
             spoofed["rssi"] = baseline["rssi"] + (-30 if baseline["rssi"] > -62 else 30)
             self._pending.append(baseline)
             self._pending.append(spoofed)
-            return f"Spoofed frame on link N{node}->N{peer} ({baseline['rssi']} -> {spoofed['rssi']} dBm)"
+            return f"simulated spoofing anomaly on N{node}->N{peer} ({baseline['rssi']} -> {spoofed['rssi']} dBm)"
 
         raise ValueError(f"Unknown attack {attack}")
 
     def reset(self) -> None:
-        self._dos.clear()
+        self._dos_flows.clear()
         self._pending.clear()
         self._out.clear()
         self._rx_log.clear()   # otherwise the next TELEMETRY still reports the flood that just stopped
@@ -182,7 +183,7 @@ class SimulatedSource(TelemetrySource):
 
     # ---- message stream -------------------------------------------------------
     async def packets(self) -> AsyncIterator[dict]:
-        logger.warning("No ESP32 gateway configured — running in SIMULATED telemetry mode")
+        logger.warning("Running PC-only simulated telemetry; no ESP-NOW frames are transmitted")
         next_normal = 0.0       # background traffic is scheduled by time so a flood keeps its pace
         next_telemetry = time.monotonic() + 1.0
         while True:
@@ -210,15 +211,15 @@ class SimulatedSource(TelemetrySource):
                 self._out.extend(self._telemetry_messages())
                 continue
 
-            if self._dos and now < next_normal:
+            if self._dos_flows and now < next_normal:
                 await asyncio.sleep(0.01)
-                if not self._dos:  # a reset can land while we were sleeping
+                if not self._dos_flows:  # a reset can land while we were sleeping
                     continue
-                attacker, victim = random.choice(list(self._dos.items()))
-                frame = self._new_frame(attacker, victim, "DATA")
-                action = "BLOCKED" if attacker in self._isolated else "CONSUMED"
-                msg = self._rx(frame, victim, action, self._next_rssi((attacker, victim)))
-                if attacker in self._isolated:
+                simulated_source, victim = random.choice(list(self._dos_flows.items()))
+                frame = self._new_frame(simulated_source, victim, "DATA")
+                action = "BLOCKED" if simulated_source in self._isolated else "CONSUMED"
+                msg = self._rx(frame, victim, action, self._next_rssi((simulated_source, victim)))
+                if simulated_source in self._isolated:
                     msg["packet_status"] = "BLOCKED"
                 yield self._emit(msg)
                 continue

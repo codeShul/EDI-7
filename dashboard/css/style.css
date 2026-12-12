@@ -113,17 +113,6 @@ input[type="number"] {
 
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .spacer { flex: 1; }
-.attacker-connect-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.attacker-state { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; }
-.attacker-controls {
-  display: grid; grid-template-columns: max-content minmax(120px, 1fr) max-content minmax(120px, 1fr);
-  align-items: center; gap: 8px 12px;
-}
-.attacker-controls label { color: var(--text-2); font-size: 12px; }
-@media (max-width: 760px) {
-  .attacker-controls { grid-template-columns: max-content minmax(100px, 1fr); }
-}
-
 /* ---------- tables ---------- */
 .table-wrap { overflow: auto; border: 1px solid var(--grid); border-radius: 8px; }
 .table-wrap.packets, .table-wrap.logs { max-height: 280px; }

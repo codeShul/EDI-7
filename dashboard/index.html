@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>SecureMesh AI</h1>
-      <p>5-node / 10-link ESP-NOW mesh monitor</p>
+      <p>4-node / 6-link ESP-NOW mesh monitor</p>
     </div>
     <div class="conn">
       <span class="badge" id="modeBadge" data-state="neutral">Mode: …</span>
@@ -29,11 +29,11 @@
     <div class="stat"><span class="stat-label">Security alerts</span><span class="stat-value" id="statAlerts">–</span></div>
   </section>
 
-  <section class="panel" aria-label="Simulation and topology controls">
-    <h2>Simulation and topology controls</h2>
-    <p class="hint">Isolation and restoration update the gateway's model; they do not control radio traffic.</p>
+  <section class="panel" aria-label="PC attack simulation and topology controls">
+    <h2>PC attack simulation &amp; topology controls</h2>
+    <p class="hint">PC-only demo: attacks generate synthetic dashboard traffic. They do not transmit ESP-NOW packets or test firmware detection. Isolation and restoration update the dashboard model only.</p>
     <div class="toolbar">
-      <label for="targetNode">Node</label>
+      <label for="targetNode">Simulated source node</label>
       <select id="targetNode"></select>
       <button id="btnIsolate" type="button">Model isolation</button>
       <button id="btnRestore" type="button">Model restoration</button>
@@ -45,57 +45,11 @@
     <p id="ctrlMsg" class="ctrl-msg" role="status"></p>
   </section>
 
-  <section class="panel" aria-label="Hardware attacker controls">
-    <h2>Hardware attacker control <span class="hint">Node 5 stays idle until you start an attack</span></h2>
-    <p class="hint">Connect Node 5 (ESP32-CAM) to a second USB data port on this PC. Connect the gateway separately; select Node 5's serial port here.</p>
-    <div class="attacker-connect-row">
-      <button id="btnAttackerConnect" type="button">Connect attacker USB</button>
-      <span id="attackerConnection" class="badge" data-state="warn">Attacker USB disconnected</span>
-      <span id="attackerState" class="attacker-state" role="status">Idle state unknown</span>
-    </div>
-    <div class="attacker-controls">
-      <label for="attackerMode">Attack</label>
-      <select id="attackerMode">
-        <option value="DOS">DoS flood</option>
-        <option value="REPLAY">Replay frames</option>
-        <option value="SPOOFING">Spoof node identity</option>
-        <option value="ROGUE_NODE">Unregistered node</option>
-      </select>
-
-      <label for="attackerTarget">Target node</label>
-      <select id="attackerTarget">
-        <option value="1">N1 — gateway</option>
-        <option value="2">N2 — legitimate node</option>
-        <option value="3">N3 — legitimate node</option>
-        <option value="4">N4 — legitimate node</option>
-      </select>
-
-      <label for="attackerDuration">Duration (seconds)</label>
-      <input id="attackerDuration" type="number" min="1" max="300" step="1" value="10">
-
-      <label for="attackerInterval">Packet interval (ms)</label>
-      <input id="attackerInterval" type="number" min="1" max="5000" step="1" value="10">
-
-      <label for="attackerSpoofId">Spoofed identity</label>
-      <select id="attackerSpoofId">
-        <option value="2" selected>N2</option>
-        <option value="1">N1</option>
-        <option value="3">N3</option>
-        <option value="4">N4</option>
-      </select>
-    </div>
-    <div class="toolbar">
-      <button id="btnAttackerStart" class="attack" type="button" disabled>Start selected attack</button>
-      <button id="btnAttackerStop" type="button" disabled>Stop attack</button>
-      <span id="attackerMessage" class="ctrl-msg" role="status"></span>
-    </div>
-  </section>
-
   <div class="grid-top">
     <section class="panel">
       <h2>Mesh topology <span class="hint">click a node to focus its links</span></h2>
       <div class="topo-wrap">
-        <svg id="topology" viewBox="0 0 400 400" role="img" aria-label="Mesh topology: five nodes and their ten links"></svg>
+          <svg id="topology" viewBox="0 0 400 400" role="img" aria-label="Mesh topology: four nodes and their six links"></svg>
         <ul class="legend">
           <li><span class="swatch line active"></span>Active link</li>
           <li><span class="swatch line degraded"></span>Degraded link</li>
@@ -179,7 +133,6 @@
 <script src="js/packet_inspector.js"></script>
 <script src="js/logs.js"></script>
 <script src="js/serial.js"></script>
-<script src="js/attacker_control.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

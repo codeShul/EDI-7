@@ -7,20 +7,12 @@ simulator (the default, useful before hardware/firmware is ready).
 import os
 from pathlib import Path
 
-# Five-board default: nodes 1-4 are legitimate and node 5 attacks.
-# Set SECUREMESH_ROLE_PROFILE=today only for the older three-board setup.
-ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "original").lower()
-if ROLE_PROFILE == "today":
-    GATEWAY_ID = 1
-    LEGITIMATE_NODE_IDS = [1, 2]
-    ATTACKER_ID = 3
-elif ROLE_PROFILE == "original":
-    GATEWAY_ID = 1
-    LEGITIMATE_NODE_IDS = [1, 2, 3, 4]
-    ATTACKER_ID = 5
-else:
-    raise ValueError("SECUREMESH_ROLE_PROFILE must be 'today' or 'original'")
-NODE_IDS = [*LEGITIMATE_NODE_IDS, ATTACKER_ID]
+ROLE_PROFILE = os.getenv("SECUREMESH_ROLE_PROFILE", "current").lower()
+if ROLE_PROFILE != "current":
+    raise ValueError("SECUREMESH_ROLE_PROFILE must be 'current'")
+GATEWAY_ID = 1
+LEGITIMATE_NODE_IDS = [1, 2, 3, 4]
+NODE_IDS = list(LEGITIMATE_NODE_IDS)
 NODE_COUNT = len(NODE_IDS)
 
 SIMULATE = os.getenv("SECUREMESH_SIMULATE", "1") != "0"

@@ -23,7 +23,7 @@ Modern IoT mesh networks are increasingly deployed in critical infrastructure, b
 
 ### 1.3 Complexity of the Problem
 - **Resource Constraints**: ESP32 microcontrollers have limited RAM (~520KB) and CPU speed, making on-device deep learning difficult.
-- **Network Topology**: In a decentralized 5-node full mesh (10 links), isolating a node requires distributed consensus and dynamic route recalculation.
+- **Network Topology**: The current lab uses four ESP32 mesh nodes (six possible links); Node 5 is unavailable. The design can expand when another board is available.
 - **Latency**: Detecting an attack and severing the physical radio link must happen in under a few seconds to prevent network collapse.
 
 ---
@@ -37,7 +37,7 @@ Modern IoT mesh networks are increasingly deployed in critical infrastructure, b
 | [2] | [Placeholder Author, 2024] | Random Forest models can classify IoT attack vectors with 98% accuracy. | Models are rarely integrated with automated radio-level isolation mechanisms. |
 
 ### 2.2 Proposed Solution
-The runtime design puts attack classification on the ESP32 firmware. The PC receives firmware telemetry and detection reports, then displays them; the backend does not run an IDS model or decide to quarantine a node. In the current prototype, the normal mesh-node sketch runs an exported Random Forest on registered-peer and unknown-sender telemetry. The attacker sketch sends commanded traffic and does not run the IDS. Radio-level quarantine and distributed recovery still need implementation; dashboard topology changes alone do not enforce them.
+The runtime design puts attack classification on the ESP32 firmware. The PC receives firmware telemetry and detection reports, then displays them; the backend does not run an IDS model or decide to quarantine a node. In the current four-board setup, N1–N4 all run the normal mesh-node sketch and exported Random Forest. PC attack demonstrations use synthetic dashboard traffic only; they do not transmit over ESP-NOW or test firmware detection. Radio-level quarantine and distributed recovery still need implementation; dashboard topology changes alone do not enforce them.
 
 ### 2.3 Technical Approach
 - **Mesh Protocol**: ESP-NOW (for offline, router-less, ultra-low latency MAC-to-MAC communication).
@@ -48,7 +48,7 @@ The runtime design puts attack classification on the ESP32 firmware. The PC rece
 ### 2.4 Feasibility
 - **Technical:** A Random Forest is exported as C++ and compiled into the ESP32 firmware alongside the ESP-NOW networking stack.
 - **Economic:** Highly affordable; the entire hardware footprint costs under $30.
-- **Operational:** ESP-NOW communication and firmware classification run without the PC or a Wi-Fi router. With the PC off, the browser display and manual USB attacker controls are unavailable; the node network keeps operating.
+- **Operational:** ESP-NOW communication and firmware classification run without the PC or a Wi-Fi router. With the PC off, the browser display and PC-only attack simulator are unavailable; the node network keeps operating.
 - **Schedule:** Divided into concrete, iterative phases ensuring steady progress from basic P2P links to full TinyML integration.
 
 ---
@@ -64,7 +64,7 @@ The runtime design puts attack classification on the ESP32 firmware. The PC rece
 | **Total** | | | **$35.00** |
 
 ### 3.2 Resources
-- **Hardware**: 5 ESP32 nodes, 1 PC.
+- **Hardware**: 4 available ESP32 nodes, 1 PC. A fifth node is not part of the current test network.
 - **Software**: Arduino IDE (ESP-IDF v5.x core), Python 3.13, Scikit-learn, HTML/JS/CSS.
 - **Tools**: Git/GitHub, Serial Plotter.
 
@@ -90,7 +90,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 
 ## 5. Objectives of the Project
 
-1. **Mesh Infrastructure**: Establish a robust 5-node, 10-link wireless mesh network using ESP-NOW.
+1. **Mesh Infrastructure**: Establish a robust four-node, six-link wireless mesh network using ESP-NOW, then expand when another board is available.
 2. **Telemetry Collection**: Extract and process live network metrics (RSSI, packet rate, sequence anomalies) in a rolling window.
 3. **Intrusion Detection**: Train and deploy an ML classifier to accurately identify DoS, Replay, and Spoofing attacks.
 4. **Self-Healing**: Autonomously isolate compromised nodes and seamlessly reroute traffic to maintain network integrity.
@@ -115,7 +115,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 2. **Local Telemetry Engine** inside each receiving node calculates the RSSI, Packet Rate, and Sequence Continuity.
 3. **Local ML Engine** (Random Forest) evaluates the telemetry and reports detections locally.
 4. **Gateway Node** passively overhears the traffic and formats it as JSON telemetry.
-5. **Dashboard** reads the JSON via USB WebSerial to visually animate the 10-link topology and network health.
+5. **Dashboard** reads gateway JSON via USB WebSerial to visualize the configured topology and network health.
 
 ---
 
@@ -155,7 +155,7 @@ The system is highly reusable as a foundational security layer for *any* ESP-NOW
 ```text
 EDI/
 ├── firmware/           # ESP32 mesh node firmware, common model headers and hardware tests
-├── attack-simulation/  # Profile-selectable attacker firmware, scenarios, & dataset generator
+├── attack-simulation/  # PC simulation and offline dataset tools; attacker sketch is legacy
 ├── backend/            # Display API, serial ingest, SQLite DB, topology view, & unit tests
 ├── ml/                 # Dataset generator, scikit-learn training/eval scripts, & C++ TinyML exporter
 ├── dashboard/          # Real-time web dashboard (SVG topology, packet inspector, incident logs)
@@ -179,15 +179,15 @@ python -m ml.inference.forest_export_c --model ml/models/random_forest.joblib --
 
 # 3. Flash ESP32 Firmware (Arduino IDE)
 # - Select ESP32 Dev Module and flash firmware/mesh_node/mesh_node.ino to each normal board. Its registered station MAC selects its ID.
-# - Default five-board profile: Nodes 1-4 legitimate, Node 1 gateway, Node 5 attacker.
-# - Node 3's station MAC is registered in MeshConfig.h; Node 5 is intentionally unregistered.
-# - For the older three-board demo, set SECUREMESH_PROFILE_ORIGINAL=0 and compile the attacker with ATTACKER_NODE_ID=3.
+# - Current hardware profile: Nodes 1-4 are all legitimate; Node 1 is gateway. Node 5 is unavailable.
+# - Flash firmware/mesh_node/mesh_node.ino to each present board. Node IDs come from station MACs in MeshConfig.h.
 
 # 4. Start the Gateway Backend (PowerShell)
 # Hardware mode (the ESP32 firmware classifies threats; this backend only receives and displays its reports):
-$env:SECUREMESH_ROLE_PROFILE="original" # use "today" only for the three-board demo
+$env:SECUREMESH_ROLE_PROFILE="current"
 $env:SECUREMESH_SERIAL_PORT="COM5" # Use the port shown in Device Manager
-$env:SECUREMESH_SIMULATE="0"
+$env:SECUREMESH_SIMULATE="1" # PC-only synthetic traffic; WebSerial live mode pauses it
+$env:SECUREMESH_SIMULATOR_START_PAUSED="0"
 uvicorn backend.server:app --reload
 # (Or omit SECUREMESH_SIMULATE=0 to run with the built-in traffic simulator)
 

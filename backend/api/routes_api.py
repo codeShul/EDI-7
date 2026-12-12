@@ -206,9 +206,10 @@ async def simulate_attack(payload: AttackRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
+    detail = f"PC-only simulation (no ESP-NOW transmission): {description}"
     await record_event(app, "SIM_ATTACK", payload.node_id, attack_type=payload.attack,
-                        action="INJECT", status="INFO", detail=description)
-    return {"ok": True, "detail": description}
+                        action="SIMULATE", status="INFO", detail=detail)
+    return {"ok": True, "detail": detail}
 
 
 @router.post("/simulate/reset")

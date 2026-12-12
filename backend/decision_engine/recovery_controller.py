@@ -1,6 +1,6 @@
 """Graph-based route management.
 
-Models the 5-node full mesh (10 links) as a NetworkX graph. Isolating a node
+Models a full mesh over the configured nodes as a NetworkX graph. Isolating a node
 removes it from the graph so alternate paths can be (re)computed for every
 affected pair; restoring it re-adds the node and its original edges.
 """
