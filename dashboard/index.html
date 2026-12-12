@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>SecureMesh AI</h1>
-      <p>5-node / 10-link ESP-NOW mesh monitor</p>
+      <p>ESP-NOW mesh monitor</p>
     </div>
     <div class="conn">
       <span class="badge" id="modeBadge" data-state="neutral">Mode: …</span>
@@ -24,7 +24,7 @@
 
   <section class="statusbar" aria-label="Network summary">
     <div class="stat"><span class="stat-label">Network</span><span class="stat-value" id="statNetwork">…</span></div>
-    <div class="stat"><span class="stat-label">Active links</span><span class="stat-value" id="statLinks">–</span></div>
+    <div class="stat"><span class="stat-label">Model links</span><span class="stat-value" id="statLinks">–</span></div>
     <div class="stat"><span class="stat-label">Net rate</span><span class="stat-value" id="statRate">–</span></div>
     <div class="stat"><span class="stat-label">Security alerts</span><span class="stat-value" id="statAlerts">–</span></div>
   </section>
@@ -93,9 +93,9 @@
 
   <div class="grid-top">
     <section class="panel">
-      <h2>Mesh topology <span class="hint">click a node to focus its links</span></h2>
+      <h2>Mesh topology <span class="hint">configured links · click a node to focus</span></h2>
       <div class="topo-wrap">
-        <svg id="topology" viewBox="0 0 400 400" role="img" aria-label="Mesh topology: five nodes and their ten links"></svg>
+        <svg id="topology" viewBox="0 0 400 400" role="img" aria-label="Mesh topology and attacker"></svg>
         <ul class="legend">
           <li><span class="swatch line active"></span>Active link</li>
           <li><span class="swatch line degraded"></span>Degraded link</li>

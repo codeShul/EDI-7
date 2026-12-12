@@ -1,4 +1,4 @@
-/* Animated SVG topology: nodes on a ring, one line per mesh link (10 for 5 nodes).
+/* Animated SVG topology: nodes on a ring, with links between mesh members.
  * Packets are shown as pulses travelling along the link (requestAnimationFrame). */
 var Topology = (function () {
   "use strict";
@@ -10,6 +10,7 @@ var Topology = (function () {
   var svg, linkLayer, pulseLayer, nodeLayer, onSelect;
   var pos = {}, linkEls = {}, nodeEls = {}, linkState = {}, nodeState = {};
   var selected = null;
+  var displayedMesh = "";
   var pulses = [], rafId = 0;
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -30,7 +31,7 @@ var Topology = (function () {
     nodeLayer = make("g", {}, svg);
   }
 
-  function build(ids) {
+  function build(ids, meshIds) {
     linkLayer.textContent = "";
     nodeLayer.textContent = "";
     pos = {}; linkEls = {}; nodeEls = {};
@@ -42,6 +43,7 @@ var Topology = (function () {
 
     for (var i = 0; i < ids.length; i++) {
       for (var j = i + 1; j < ids.length; j++) {
+        if (meshIds.indexOf(ids[i]) === -1 || meshIds.indexOf(ids[j]) === -1) continue;
         var a = pos[ids[i]], b = pos[ids[j]];
         var line = make("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, "class": "link" }, linkLayer);
         make("title", {}, line);
@@ -102,7 +104,12 @@ var Topology = (function () {
 
   /* topology: GET /api/topology; nodes: GET /api/nodes rows */
   function update(topology, nodes) {
-    if (Object.keys(nodeEls).length !== topology.nodes.length) build(topology.nodes);
+    var meshIds = topology.mesh_nodes || topology.nodes;
+    var layoutKey = JSON.stringify([topology.nodes, meshIds]);
+    if (displayedMesh !== layoutKey) {
+      build(topology.nodes, meshIds);
+      displayedMesh = layoutKey;
+    }
 
     linkState = {};
     topology.links.forEach(function (l) { linkState[linkKey(l.source, l.destination)] = l.status; });

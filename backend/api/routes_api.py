@@ -15,6 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from .. import config
 from ..telemetry.serial_reader import SerialSource, SimulatedSource
 
 router = APIRouter()
@@ -113,7 +114,8 @@ async def get_topology(request: Request):
             else:
                 status = "DOWN"
             links.append({"source": a, "destination": b, "status": status})
-    return {"nodes": nodes, "isolated": sorted(recovery.isolated), "links": links}
+    return {"nodes": nodes, "mesh_nodes": list(config.LEGITIMATE_NODE_IDS),
+            "isolated": sorted(recovery.isolated), "links": links}
 
 
 @router.get("/telemetry")
