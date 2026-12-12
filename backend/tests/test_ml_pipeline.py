@@ -24,6 +24,38 @@ from ml.training.train_models import train_and_evaluate
 
 
 class TestMLPipeline(unittest.TestCase):
+    def test_telemetry_tracks_direct_rssi_separately_from_relays(self):
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("C++ compiler unavailable")
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "Arduino.h").write_text(
+                "#include <cstdint>\n#include <cstring>\n"
+                "struct SerialStub { template<class... T> void printf(const char*, T...) {} };\n"
+                "extern SerialStub Serial;\n", encoding="utf-8"
+            )
+            source = directory / "telemetry.cpp"
+            source.write_text("""
+#include "firmware/common/TelemetryEngine.h"
+SerialStub Serial;
+int main() {
+    init_telemetry();
+    update_telemetry(2, 1, -45, true);
+    update_telemetry(2, 2, -85, false);
+    if (telemetry_table[2].packets_received != 2) return 1;
+    if (telemetry_table[2].rssi_sum != -130) return 2;
+    if (telemetry_table[2].direct_packets != 1) return 3;
+    if (telemetry_table[2].direct_rssi_sum != -45) return 4;
+    return 0;
+}
+""", encoding="utf-8")
+            executable = directory / "telemetry.exe"
+            subprocess.run([compiler, "-I", str(directory), "-I", str(root),
+                            str(source), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_firmware_forest_classifies_unregistered_windows(self):
         compiler = shutil.which("g++")
         if compiler is None:
